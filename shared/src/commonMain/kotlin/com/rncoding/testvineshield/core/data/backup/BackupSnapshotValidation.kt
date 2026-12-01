@@ -1,0 +1,76 @@
+package com.rncoding.testvineshield.core.data.backup
+
+import com.rncoding.testvineshield.core.domain.backup.*
+
+internal enum class BackupSnapshotFailure { Schema, Limit, MissingOwner, InvalidGraph, UnsupportedValue }
+internal class BackupSnapshotException(val reason: BackupSnapshotFailure) :
+    IllegalStateException("Backup snapshot rejected: ${reason.name}.")
+
+internal fun snapshotCheck(condition: Boolean, reason: BackupSnapshotFailure) {
+    if (!condition) throw BackupSnapshotException(reason)
+}
+
+/** Checks the captured graph, not arbitrary archive bytes. Import needs its own bounded parser. */
+internal object BackupSnapshotValidation {
+    fun validate(snapshot: OwnedBackupSnapshot, checkCancellation: () -> Unit = {}) {
+        fun valid(condition: Boolean) = snapshotCheck(condition, BackupSnapshotFailure.InvalidGraph)
+        valid(snapshot.payloadVersion == 1 && snapshot.sourceRoomVersion == BackupTablePolicy.ROOM_VERSION)
+        valid(snapshot.sourceOwnerId > 0)
+        val specs = BackupTablePolicy.tables.associateBy { it.name }
+        valid(snapshot.tables.map { it.name }.toSet() == specs.keys && snapshot.tables.size == specs.size)
+        val tables = snapshot.tables.associateBy { it.name }
+        for (table in snapshot.tables) {
+            checkCancellation()
+            val spec = specs.getValue(table.name)
+            valid(table.columns == spec.columns)
+            val pkIndices = spec.primaryKey.map { table.columns.indexOf(it) }
+            val seen = HashSet<List<BackupValue>>()
+            for (row in table.rows) {
+                checkCancellation()
+                valid(row.size == table.columns.size)
+                valid(row.none { it is BackupValue.Real && !it.value.isFinite() })
+                val pk = pkIndices.map { row[it] }
+                valid(pk.none { it == BackupValue.Null } && seen.add(pk))
+            }
+        }
+        val indexes = mutableMapOf<Pair<String, String>, Set<BackupValue>>()
+        fun index(tableName: String, column: String): Set<BackupValue> =
+            indexes.getOrPut(tableName to column) {
+                val table = tables.getValue(tableName)
+                val i = table.columns.indexOf(column)
+                valid(i >= 0)
+                table.rows.mapTo(HashSet<BackupValue>()) { it[i] }
+            }
+        for (table in snapshot.tables) {
+            checkCancellation()
+            val spec = specs.getValue(table.name)
+            for (ref in spec.references) {
+                val column = table.columns.indexOf(ref.column)
+                val target = index(ref.table, ref.targetColumn)
+                valid(table.rows.all { it[column] == BackupValue.Null || it[column] in target })
+            }
+        }
+        fun tableRows(name: String) = tables.getValue(name).let { table ->
+            table.rows.map { row -> table.columns.zip(row).toMap() }
+        }
+        valid(tableRows("vineyard").all { it["user_id"] == BackupValue.Integer(snapshot.sourceOwnerId) })
+        val blockVineyard = tableRows("block").associate { it.getValue("block_id") to it.getValue("vineyard_id") }
+        // Independent foreign keys alone do not ensure that block and vineyard belong together.
+        for (table in snapshot.tables.filter { "block_id" in it.columns && "vineyard_id" in it.columns }) {
+            for (row in table.rows) {
+                checkCancellation()
+                val block = row[table.columns.indexOf("block_id")]
+                if (block != BackupValue.Null) valid(blockVineyard[block] == row[table.columns.indexOf("vineyard_id")])
+            }
+        }
+        val occurrenceVineyard = tableRows("disease_occurrence").associate {
+            it.getValue("occurrence_id") to it.getValue("vineyard_id")
+        }
+        val activityVineyard = tableRows("activity").associate {
+            it.getValue("activity_id") to it.getValue("vineyard_id")
+        }
+        for (row in tableRows("OccurrenceActivityCrossRef")) {
+            valid(occurrenceVineyard[row["occurrence_id"]] == activityVineyard[row["activity_id"]])
+        }
+    }
+}
