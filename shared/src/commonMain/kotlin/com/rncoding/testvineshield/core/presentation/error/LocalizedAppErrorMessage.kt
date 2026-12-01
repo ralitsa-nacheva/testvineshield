@@ -12,6 +12,13 @@ import org.jetbrains.compose.resources.stringResource
 internal fun localizedAppErrorMessage(error: AppError): String = when (error) {
     AppInitializationError -> stringResource(Res.string.startup_data_unavailable)
     is AuthError, is SecurityError, is ValidationError -> localizedAuthErrorMessage(error)
+    is BackupError -> stringResource(when (error.reason) {
+        BackupFailure.InvalidPassphrase -> Res.string.backup_invalid_passphrase
+        BackupFailure.InvalidData -> Res.string.backup_invalid_data
+        BackupFailure.TooLarge -> Res.string.backup_too_large
+        BackupFailure.CannotOpen -> Res.string.backup_cannot_open
+        BackupFailure.Unavailable -> Res.string.backup_unavailable
+    })
     is UnexpectedError -> stringResource(Res.string.error_unexpected)
     is DatabaseError -> localizedDatabaseError(error)
     is StorageError -> localizedStorageError(error)

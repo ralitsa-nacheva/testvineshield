@@ -854,4 +854,9 @@
   <string name="session_recovery_title">Discard the saved session?</string>
   <string name="session_recovery_help">If retry cannot restore your saved session, you can discard only that session and sign in again using your existing local account password. This does not reset a forgotten password or restore missing records.</string>
   <string name="session_recovery_confirm">This removes only the saved sign-in session. Your local accounts, vineyards and records remain on this installation. You must enter your existing account email and password to sign in again. This is not account deletion or a password reset.</string>
+  <string name="backup_invalid_passphrase">Choose a valid backup passphrase.</string>
+  <string name="backup_invalid_data">The backup data is invalid or unsupported.</string>
+  <string name="backup_too_large">This backup exceeds the supported size.</string>
+  <string name="backup_cannot_open">The passphrase is incorrect or the backup is damaged.</string>
+  <string name="backup_unavailable">Backup encryption is unavailable on this device.</string>
 </resources>
