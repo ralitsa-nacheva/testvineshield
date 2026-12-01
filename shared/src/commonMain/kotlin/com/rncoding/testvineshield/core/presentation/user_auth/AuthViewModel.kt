@@ -186,9 +186,32 @@ class AuthViewModel(
     // ----------------------------------------------------
 
     private fun restoreSession() {
-
+        if (_uiState.value.isSubmitting) return
+        _uiState.value = _uiState.value.copy(isSubmitting = true, operationError = null)
         viewModelScope.launch {
-            authSessionCoordinator.restoreSession()
+            try { authSessionCoordinator.restoreSession() }
+            finally { _uiState.value = _uiState.value.copy(isSubmitting = false) }
+        }
+    }
+
+    /** Confirmation is owned by the screen; stale error snapshots are rejected again in domain. */
+    fun discardSavedSession(expectedError: AppError) {
+        val state = authState.value as? AuthState.Error ?: return
+        if (_uiState.value.isSubmitting || state.error !== expectedError ||
+            !com.rncoding.testvineshield.core.domain.auth.canDiscardSavedSession(expectedError)) return
+        // Synchronous guard prevents rapid duplicate taps before the coroutine starts.
+        _uiState.value = AuthUiState(isSubmitting = true)
+        viewModelScope.launch {
+            try {
+                when (val result = authSessionCoordinator.discardSavedSession(expectedError)) {
+                    is Result.Success -> _uiState.value = AuthUiState()
+                    is Result.Error -> _uiState.value = AuthUiState(operationError = result.error)
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                _uiState.value = AuthUiState(operationError =
+                    com.rncoding.testvineshield.core.domain.error.UnexpectedError())
+            } finally { _uiState.value = _uiState.value.copy(isSubmitting = false) }
         }
     }
 

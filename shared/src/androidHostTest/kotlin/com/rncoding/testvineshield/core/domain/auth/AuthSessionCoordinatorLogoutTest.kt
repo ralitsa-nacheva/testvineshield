@@ -22,6 +22,14 @@ import io.mockk.mockk
 import io.mockk.verify
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.yield
+import kotlinx.coroutines.CancellationException
+import com.rncoding.testvineshield.core.domain.error.StorageError
+import kotlin.test.assertSame
+import kotlin.test.assertFailsWith
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -223,5 +231,83 @@ class AuthSessionCoordinatorLogoutTest {
         verify(exactly = 0) {
             scheduler.cancelAllForUser(2L)
         }
+    }
+
+    @Test fun unreadableSessionDiscardReturnsToLoginWithoutAccountDeletion(): Unit = runBlocking {
+        val error = StorageError.ReadError()
+        val coordinator = createCoordinator()
+        coEvery { restoreSessionUseCase() } returns Result.Error(error)
+        coEvery { logoutUserUseCase() } returns Result.Success(Unit)
+        coordinator.restoreSession()
+        assertIs<Result.Success<Unit>>(coordinator.discardSavedSession(error))
+        assertIs<AuthState.Unauthenticated>(coordinator.authState.value)
+        coVerify(exactly = 1) { logoutUserUseCase() }
+        coVerify(exactly = 0) { deleteUserUseCase(any(), any()) }
+        verify(exactly = 0) { scheduler.cancelAllForUser(any()) }
+    }
+
+    @Test fun failedSessionDeletionPreservesTheFailedAuthState(): Unit = runBlocking {
+        val error = StorageError.CorruptedData()
+        val failure = StorageError.DeleteError()
+        val coordinator = createCoordinator()
+        coEvery { restoreSessionUseCase() } returns Result.Error(error)
+        coEvery { logoutUserUseCase() } returns Result.Error(failure)
+        coordinator.restoreSession()
+        val before = coordinator.authState.value
+        assertSame(failure, assertIs<Result.Error<*>>(coordinator.discardSavedSession(error)).error)
+        assertSame(before, coordinator.authState.value)
+    }
+
+    @Test fun discardRejectsAnOldConfirmationAfterRetry(): Unit = runBlocking {
+        val old = StorageError.ReadError()
+        val newer = StorageError.ReadError()
+        val coordinator = createCoordinator()
+        coEvery { restoreSessionUseCase() } returnsMany listOf(Result.Error(old), Result.Error(newer))
+        coordinator.restoreSession()
+        coordinator.restoreSession()
+        assertIs<Result.Error<*>>(coordinator.discardSavedSession(old))
+        assertSame(newer, assertIs<AuthState.Error>(coordinator.authState.value).error)
+        coVerify(exactly = 0) { logoutUserUseCase() }
+    }
+
+    @Test fun discardIsUnavailableForOtherFailuresOrHealthyAuthentication(): Unit = runBlocking {
+        val unrelated = StorageError.WriteError()
+        val coordinator = createCoordinator()
+        coEvery { restoreSessionUseCase() } returns Result.Error(unrelated)
+        coordinator.restoreSession()
+        assertIs<Result.Error<*>>(coordinator.discardSavedSession(unrelated))
+        authenticate(coordinator)
+        assertIs<Result.Error<*>>(coordinator.discardSavedSession(StorageError.ReadError()))
+        assertIs<AuthState.Authenticated>(coordinator.authState.value)
+        coVerify(exactly = 0) { logoutUserUseCase() }
+    }
+
+    @Test fun cancelledDiscardPropagatesWithoutReportingSuccess(): Unit = runBlocking {
+        val error = StorageError.ReadError()
+        val coordinator = createCoordinator()
+        coEvery { restoreSessionUseCase() } returns Result.Error(error)
+        coEvery { logoutUserUseCase() } throws CancellationException("cancelled")
+        coordinator.restoreSession()
+        assertFailsWith<CancellationException> { coordinator.discardSavedSession(error) }
+        assertIs<AuthState.Error>(coordinator.authState.value)
+    }
+
+    @Test fun retryWaitsForConfirmedDiscardToFinish(): Unit = runBlocking {
+        val error = StorageError.ReadError()
+        val gate = CompletableDeferred<Unit>()
+        val coordinator = createCoordinator()
+        coEvery { restoreSessionUseCase() } returnsMany listOf(
+            Result.Error(error), Result.Success(AuthState.Unauthenticated(AuthState.Unauthenticated.Reason.NotLoggedIn)))
+        coEvery { logoutUserUseCase() } coAnswers { gate.await(); Result.Success(Unit) }
+        coordinator.restoreSession()
+        val discard = async(start = CoroutineStart.UNDISPATCHED) { coordinator.discardSavedSession(error) }
+        val retry = async { coordinator.restoreSession() }
+        yield()
+        coVerify(exactly = 1) { restoreSessionUseCase() }
+        gate.complete(Unit)
+        assertIs<Result.Success<Unit>>(discard.await())
+        retry.await()
+        assertIs<AuthState.Unauthenticated>(coordinator.authState.value)
+        coVerify(exactly = 2) { restoreSessionUseCase() }
     }
 }

@@ -9,6 +9,8 @@ import com.rncoding.testvineshield.core.domain.usecases.user.RegisterUserUseCase
 import com.rncoding.testvineshield.core.domain.usecases.user.RestoreSessionUseCase
 import com.rncoding.testvineshield.core.domain.usecases.user.UnlockSessionUseCase
 import com.rncoding.testvineshield.core.domain.scheduler.WeatherHistoryBackgroundWorkCoordinator
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,7 +41,12 @@ class AuthSessionCoordinator(
     val authState: StateFlow<AuthState> =
         _authState.asStateFlow()
 
-    suspend fun restoreSession() {
+    private val sessionRecoveryMutex = Mutex()
+
+    /** Retry and confirmed discard cannot overtake each other. */
+    suspend fun restoreSession() = sessionRecoveryMutex.withLock { restoreSessionUnlocked() }
+
+    private suspend fun restoreSessionUnlocked() {
         _authState.value = AuthState.Loading
 
         when (val result = restoreSafely()) {
@@ -162,6 +169,17 @@ class AuthSessionCoordinator(
             is Result.Error -> AuthState.Error(result.error)
         }
     }
+
+    /** Called only after the UI confirms discarding this exact failed session read.
+     * Reuses session-only logout; never clears secure storage wholesale or touches farm records.
+     */
+    suspend fun discardSavedSession(expectedError: AppError): Result<Unit, AppError> =
+        sessionRecoveryMutex.withLock {
+            val state = _authState.value as? AuthState.Error
+            if (state == null || state.error !== expectedError || !canDiscardSavedSession(state.error))
+                return@withLock Result.Error(AuthError.NoActiveSession)
+            logout()
+        }
 
     suspend fun logout(): Result<Unit, AppError> {
 

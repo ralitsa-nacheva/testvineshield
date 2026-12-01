@@ -54,6 +54,7 @@ private fun SessionRoot(vineyardLinks: VineyardLinkInbox?) {
     val authViewModel = koinViewModel<AuthViewModel>()
 
     val authState by authViewModel.authState.collectAsState()
+    val authUiState by authViewModel.uiState.collectAsStateWithLifecycle()
     // Keep navigation/form state behind a lock, keyed to its owner; logout discards it.
     val appStateHolder = rememberSaveableStateHolder()
     var appStateOwner by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -110,7 +111,11 @@ private fun SessionRoot(vineyardLinks: VineyardLinkInbox?) {
         is AuthState.Error -> {
             AuthStartupErrorScreen(
                 error = state.error,
-                onRetry = authViewModel::retryRestoreSession
+                onRetry = authViewModel::retryRestoreSession,
+                onDiscardSession = if (com.rncoding.testvineshield.core.domain.auth.canDiscardSavedSession(state.error))
+                    ({ authViewModel.discardSavedSession(state.error) }) else null,
+                isBusy = authUiState.isSubmitting,
+                operationError = authUiState.operationError
             )
         }
     }
