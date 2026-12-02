@@ -75,4 +75,7 @@ val iosModule =
             )
         }
         single<WeatherHistoryRiskScheduler> { get<ForegroundWeatherHistoryRiskScheduler>() }
+        single<com.rncoding.testvineshield.core.domain.backup.BackupCipher> {
+            com.rncoding.testvineshield.core.data.backup.crypto.IosBackupCipher()
+        }
     }

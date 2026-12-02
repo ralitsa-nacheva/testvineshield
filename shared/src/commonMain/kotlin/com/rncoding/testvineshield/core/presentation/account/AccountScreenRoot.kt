@@ -11,6 +11,7 @@ import org.koin.compose.viewmodel.koinViewModel
 fun AccountScreenRoot(
     onBack: () -> Unit,
     onSecuritySettings: () -> Unit,
+    onBackup: () -> Unit,
     viewModel: AccountViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -19,6 +20,7 @@ fun AccountScreenRoot(
         uiState = uiState,
         onBack = onBack,
         onSecuritySettings = onSecuritySettings,
+        onBackup = onBackup,
         onNewEmailChanged = viewModel::onNewEmailChanged,
         onCurrentPasswordChanged = viewModel::onCurrentPasswordChanged,
         onNewPasswordChanged = viewModel::onNewPasswordChanged,

@@ -104,24 +104,8 @@ internal class BackupEnvelopeCipher(private val crypto: BackupCryptoProvider) : 
     }
 
     private fun validatePassword(password: CharArray, creating: Boolean) {
-        if (password.isEmpty() || password.size > 1024 || password.all { it.isWhitespace() })
+        if (!BackupPassphrasePolicy.isValid(password, creating))
             throw BackupCipherException(BackupCipherFailure.InvalidPassphrase)
-        var points = 0
-        var index = 0
-        while (index < password.size) {
-            val char = password[index++]
-            if (char.isHighSurrogate()) {
-                if (index >= password.size || !password[index++].isLowSurrogate())
-                    throw BackupCipherException(BackupCipherFailure.InvalidPassphrase)
-            } else if (char.isLowSurrogate()) throw BackupCipherException(BackupCipherFailure.InvalidPassphrase)
-            points++
-        }
-        val utf8 = password.concatToString().encodeToByteArray()
-        try {
-            if (utf8.size > 1024 || (creating && points < 12))
-                throw BackupCipherException(BackupCipherFailure.InvalidPassphrase)
-        } finally { utf8.fill(0) }
-        // No trimming, case folding or Unicode normalization: passphrase bytes are exact UTF-8.
     }
 
     private fun sameTag(a: ByteArray, b: ByteArray): Boolean {

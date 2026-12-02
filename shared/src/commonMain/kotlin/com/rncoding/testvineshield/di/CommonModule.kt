@@ -1081,4 +1081,15 @@ val commonModule =
         viewModel { (ownerId: Long) ->
             DiseaseAlertsViewModel(ownerId, get(), get())
         }
+
+        // R14J: owned encrypted backup pipeline. No restore writer is bound.
+        single<com.rncoding.testvineshield.core.domain.backup.BackupSnapshotRepository> {
+            com.rncoding.testvineshield.core.data.backup.BackupSnapshotRepositoryImpl(get())
+        }
+        factory { com.rncoding.testvineshield.core.domain.backup.CaptureBackupSnapshotUseCase(get(), get(), get()) }
+        factory<com.rncoding.testvineshield.core.domain.backup.BackupArchiveCodec> {
+            com.rncoding.testvineshield.core.data.backup.BackupArchiveCodecImpl(get())
+        }
+        factory { com.rncoding.testvineshield.core.domain.backup.PrepareEncryptedBackupUseCase(get(), get(), get()) }
+        viewModel { (ownerId: Long) -> com.rncoding.testvineshield.core.presentation.backup.BackupViewModel(ownerId, get(), get(), get()) }
     }

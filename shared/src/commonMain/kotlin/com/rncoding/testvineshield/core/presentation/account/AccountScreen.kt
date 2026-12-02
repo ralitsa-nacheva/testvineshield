@@ -42,6 +42,7 @@ fun AccountScreen(
     uiState: AccountUiState,
     onBack: () -> Unit,
     onSecuritySettings: () -> Unit,
+    onBackup: () -> Unit,
     onNewEmailChanged: (String) -> Unit,
     onCurrentPasswordChanged: (String) -> Unit,
     onNewPasswordChanged: (String) -> Unit,
@@ -104,6 +105,10 @@ fun AccountScreen(
             }
 
             InfoHelp(title = stringResource(Res.string.account_logout), text = stringResource(Res.string.account_logout_help))
+
+            OutlinedButton(onClick = userAction(onBackup), enabled = !isBusy, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(Res.string.backup_title))
+            }
 
             AppLanguageSelector(enabled = !isBusy)
 

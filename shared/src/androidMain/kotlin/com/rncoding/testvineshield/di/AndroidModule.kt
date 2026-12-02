@@ -100,4 +100,7 @@ val androidModule =
             )
         }
 
+        single<com.rncoding.testvineshield.core.domain.backup.BackupCipher> {
+            com.rncoding.testvineshield.core.data.backup.crypto.AndroidBackupCipher()
+        }
     }

@@ -404,12 +404,21 @@ fun AuthenticatedApp(
                             onBack = {
                                 // Account is a top-level screen.
                             },
+                            onBackup = { navigationState.navigate(BackupRoute) },
                             onSecuritySettings = {
 
                                 navigationState.navigate(
                                     SecuritySettingsRoute
                                 )
                             }
+                        )
+                    }
+
+                    entry<BackupRoute> { route ->
+                        com.rncoding.testvineshield.core.presentation.backup.BackupScreenRoot(
+                            ownerId = userId,
+                            onBack = { navigationState.goBack() },
+                            onBusyChanged = { if (it) busyRecordRoute = route else if (busyRecordRoute == route) busyRecordRoute = null }
                         )
                     }
 

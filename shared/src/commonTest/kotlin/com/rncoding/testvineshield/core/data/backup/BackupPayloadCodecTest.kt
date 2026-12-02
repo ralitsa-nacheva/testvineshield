@@ -50,8 +50,8 @@ class BackupPayloadCodecTest {
         reject(encoded().replace("\"type\":\"integer\",\"value\":1}", "\"type\":\"integer\",\"value\":\"1\"}"))
     }
     @Test fun cancellationIsNotConvertedToInvalidData() {
-        assertFailsWith<CancellationException> { BackupPayloadCodec.encode(BackupPayloadFixture.snapshot()) { throw CancellationException() } }
+        assertFailsWith<CancellationException> { BackupPayloadCodec.encode(BackupPayloadFixture.snapshot()) { throw CancellationException("Test cancellation") } }
         val bytes = encoded().encodeToByteArray()
-        assertFailsWith<CancellationException> { BackupPayloadCodec.decode(bytes) { throw CancellationException() } }
+        assertFailsWith<CancellationException> { BackupPayloadCodec.decode(bytes) { throw CancellationException("Test cancellation") } }
     }
 }

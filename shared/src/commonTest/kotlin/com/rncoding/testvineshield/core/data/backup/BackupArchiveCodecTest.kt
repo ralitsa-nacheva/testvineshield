@@ -13,7 +13,7 @@ class BackupArchiveCodecTest {
         var fail = false
         override suspend fun seal(plaintext: ByteArray, passphrase: CharArray): ByteArray {
             this.plaintext = plaintext; secret = passphrase
-            if (fail) throw CancellationException()
+            if (fail) throw CancellationException("Test cancellation")
             return byteArrayOf(7)
         }
         override suspend fun open(envelope: ByteArray, passphrase: CharArray): ByteArray {

@@ -859,4 +859,27 @@
   <string name="backup_too_large">This backup exceeds the supported size.</string>
   <string name="backup_cannot_open">The passphrase is incorrect or the backup is damaged.</string>
   <string name="backup_unavailable">Backup encryption is unavailable on this device.</string>
+  <string name="backup_title">Encrypted backup</string>
+  <string name="backup_restore_pending">Restore is not available in this build.</string>
+  <string name="backup_scope_title">Included records</string>
+  <string name="backup_scope_help">The file includes this local account’s vineyard, block, activity, spray, harvest, disease and recorded weather data, plus the shared reference catalogue. Account passwords, device unlock settings, sessions and device keys are excluded. Image files are not included in this build.</string>
+  <string name="backup_passphrase">Backup passphrase</string>
+  <string name="backup_passphrase_help">Use a long, unique passphrase of at least 12 characters. Keep it separately and securely. It is not your account password. Without it, the file cannot be opened; resetting your login password will not recover it. Spaces, case and accents are significant.</string>
+  <string name="backup_passphrase_rules">Use at least 12 characters, within the supported length. Do not use only spaces.</string>
+  <string name="backup_confirm_passphrase">Confirm backup passphrase</string>
+  <string name="backup_passphrases_mismatch">The backup passphrases do not match.</string>
+  <string name="backup_acknowledge">I understand that this build cannot restore the file yet.</string>
+  <string name="backup_acknowledgement_required">Confirm the restore limitation before continuing.</string>
+  <string name="backup_destination_title">Save destination</string>
+  <string name="backup_destination_help">You choose where the encrypted file is saved. A cloud file provider you select may upload it under its own settings. The app does not automatically sync your records. Keep the original app data until restore has been verified.</string>
+  <string name="backup_create_action">Create encrypted file</string>
+  <string name="backup_confirm_title">Create an encrypted copy?</string>
+  <string name="backup_confirm_help">Restore is not available in this build. Do not delete the original app data. Keep the backup passphrase safely: without it, the encrypted file cannot be opened. Continue to choose a destination for an encrypted copy of the current account’s records?</string>
+  <string name="backup_preparing">Preparing encrypted file…</string>
+  <string name="backup_choosing_destination">Choosing destination and saving…</string>
+  <string name="backup_cancelling">Cancelling…</string>
+  <string name="backup_save_failed">The file could not be saved. Check the destination, close any open file window, or reopen this screen and try again.</string>
+  <string name="backup_saved">The file provider reported that the encrypted file was saved. Restore remains unavailable in this build.</string>
+  <string name="backup_save_cancelled">Saving was cancelled.</string>
+  <string name="backup_save_interrupted">The operation was interrupted or the session is unavailable. An encrypted file may remain; it may be incomplete.</string>
 </resources>
