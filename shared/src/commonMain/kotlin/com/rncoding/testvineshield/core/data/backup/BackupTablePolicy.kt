@@ -1,6 +1,6 @@
 package com.rncoding.testvineshield.core.data.backup
 
-/** Explicit schema-12 capture policy. Never derive SQL/table names from an imported archive. */
+/** Explicit schema-13 capture policy. Never derive SQL/table names from an imported archive. */
 internal data class BackupReference(val column: String, val table: String, val targetColumn: String)
 internal data class BackupTableSpec(
     val name: String, val columns: List<String>, val primaryKey: List<String>,
@@ -8,9 +8,17 @@ internal data class BackupTableSpec(
 )
 
 internal object BackupTablePolicy {
-    const val ROOM_VERSION = 12
+    const val ROOM_VERSION = 13
     val excluded = setOf("user", "security_settings")
     val tables = listOf(
+        BackupTableSpec(
+            name = "workspace",
+            columns = listOf("workspace_id", "owner_user_id"),
+            primaryKey = listOf("workspace_id"),
+            references = listOf(),
+            ownerBound = true,
+            selectSql = """SELECT t."workspace_id", t."owner_user_id" FROM "workspace" AS t WHERE t.owner_user_id = ?1 ORDER BY t."workspace_id" """
+        ),
         BackupTableSpec(
             name = "OccurrenceActivityCrossRef",
             columns = listOf("occurrence_id", "activity_id", "applied_at", "created_at", "notes"),
@@ -45,11 +53,11 @@ internal object BackupTablePolicy {
         ),
         BackupTableSpec(
             name = "disease",
-            columns = listOf("disease_id", "code", "name", "description", "vectors", "factors", "treatment_suggestion", "is_predefined"),
+            columns = listOf("disease_id", "code", "name", "description", "vectors", "factors", "treatment_suggestion", "is_predefined", "workspace_id"),
             primaryKey = listOf("disease_id"),
-            references = listOf(),
-            ownerBound = false,
-            selectSql = """SELECT t."disease_id", t."code", t."name", t."description", t."vectors", t."factors", t."treatment_suggestion", t."is_predefined" FROM "disease" AS t ORDER BY t."disease_id" """
+            references = listOf(BackupReference("workspace_id", "workspace", "workspace_id")),
+            ownerBound = true,
+            selectSql = """SELECT t."disease_id", t."code", t."name", t."description", t."vectors", t."factors", t."treatment_suggestion", t."is_predefined", t."workspace_id" FROM "disease" AS t WHERE t.is_predefined = 1 OR t.workspace_id IN (SELECT workspace_id FROM workspace WHERE owner_user_id = ?1) ORDER BY t."disease_id" """
         ),
         BackupTableSpec(
             name = "disease_alert",
@@ -96,8 +104,8 @@ internal object BackupTablePolicy {
             columns = listOf("disease_id", "symptom_id"),
             primaryKey = listOf("disease_id", "symptom_id"),
             references = listOf(BackupReference("disease_id", "disease", "disease_id"), BackupReference("symptom_id", "symptom", "symptom_id")),
-            ownerBound = false,
-            selectSql = """SELECT t."disease_id", t."symptom_id" FROM "disease_symptom_cross_ref" AS t ORDER BY t."disease_id", t."symptom_id" """
+            ownerBound = true,
+            selectSql = """SELECT t."disease_id", t."symptom_id" FROM "disease_symptom_cross_ref" AS t WHERE t.disease_id IN (SELECT disease_id FROM disease WHERE is_predefined = 1 OR workspace_id IN (SELECT workspace_id FROM workspace WHERE owner_user_id = ?1)) AND t.symptom_id IN (SELECT symptom_id FROM symptom WHERE is_predefined = 1 OR workspace_id IN (SELECT workspace_id FROM workspace WHERE owner_user_id = ?1)) ORDER BY t."disease_id", t."symptom_id" """
         ),
         BackupTableSpec(
             name = "harvest",
@@ -141,11 +149,11 @@ internal object BackupTablePolicy {
         ),
         BackupTableSpec(
             name = "symptom",
-            columns = listOf("symptom_id", "code", "name", "plant_part", "phenological_stage", "notes"),
+            columns = listOf("symptom_id", "code", "name", "plant_part", "phenological_stage", "notes", "workspace_id", "is_predefined"),
             primaryKey = listOf("symptom_id"),
-            references = listOf(),
-            ownerBound = false,
-            selectSql = """SELECT t."symptom_id", t."code", t."name", t."plant_part", t."phenological_stage", t."notes" FROM "symptom" AS t ORDER BY t."symptom_id" """
+            references = listOf(BackupReference("workspace_id", "workspace", "workspace_id")),
+            ownerBound = true,
+            selectSql = """SELECT t."symptom_id", t."code", t."name", t."plant_part", t."phenological_stage", t."notes", t."workspace_id", t."is_predefined" FROM "symptom" AS t WHERE t.is_predefined = 1 OR t.workspace_id IN (SELECT workspace_id FROM workspace WHERE owner_user_id = ?1) ORDER BY t."symptom_id" """
         ),
         BackupTableSpec(
             name = "vineyard",

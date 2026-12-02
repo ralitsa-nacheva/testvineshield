@@ -7,18 +7,18 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 class AuthenticatedUserProvider(
     private val authSessionCoordinator: AuthSessionCoordinator
-) {
+) : AuthenticatedUserSource {
 
-    fun currentUserOrNull(): UserDomainModel? {
+    override fun currentUserOrNull(): UserDomainModel? {
         return (authSessionCoordinator.authState.value as? AuthState.Authenticated)
             ?.user
     }
 
-    fun observeUser(): Flow<UserDomainModel?> {
+    override fun observeUser(): Flow<UserDomainModel?> {
         return authSessionCoordinator.authState
             .map { state ->
                 (state as? AuthState.Authenticated)?.user
             }
-            .distinctUntilChanged()
+            .distinctUntilChanged { previous, current -> previous === current }
     }
 }

@@ -6,7 +6,7 @@ import kotlin.test.*
 
 class BackupSnapshotValidationTest {
     private fun empty() = OwnedBackupSnapshot(sourceRoomVersion = 12, sourceOwnerId = 1,
-        capturedAtMillis = 0, tables = BackupTablePolicy.tables.map { BackupTable(it.name, it.columns, emptyList()) })
+        capturedAtMillis = 0, tables = LegacyBackupTablePolicyV1.tables.map { BackupTable(it.name, it.columns, emptyList()) })
     private fun add(snapshot: OwnedBackupSnapshot, name: String, values: Map<String, BackupValue>): OwnedBackupSnapshot =
         snapshot.copy(tables = snapshot.tables.map { table -> if (table.name != name) table else
             table.copy(rows = table.rows + listOf(table.columns.map { values[it] ?: BackupValue.Null })) })
@@ -15,9 +15,9 @@ class BackupSnapshotValidationTest {
         mapOf("vineyard_id" to integer(id), "user_id" to integer(owner)))
 
     @Test fun allTablesAreClassifiedAndCredentialsExcluded() {
-        assertEquals(25, BackupTablePolicy.tables.size)
-        assertEquals(setOf("user", "security_settings"), BackupTablePolicy.excluded)
-        assertTrue(BackupTablePolicy.tables.none { it.columns.any { c -> "password" in c || "salt" in c } })
+        assertEquals(25, LegacyBackupTablePolicyV1.tables.size)
+        assertEquals(setOf("user", "security_settings"), LegacyBackupTablePolicyV1.excluded)
+        assertTrue(LegacyBackupTablePolicyV1.tables.none { it.columns.any { c -> "password" in c || "salt" in c } })
         BackupSnapshotValidation.validate(empty())
     }
     @Test fun otherOwnerIsRejected() {

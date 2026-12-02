@@ -4,7 +4,7 @@ import com.rncoding.testvineshield.core.domain.backup.*
 
 internal object BackupPayloadFixture {
     fun snapshot(): OwnedBackupSnapshot {
-        val tables = BackupTablePolicy.tables.map { spec ->
+        val tables = LegacyBackupTablePolicyV1.tables.map { spec ->
             val rows = if (spec.name == "vineyard") listOf(spec.columns.map { column -> when (column) {
                 "vineyard_id" -> BackupValue.Integer(Long.MAX_VALUE)
                 "user_id" -> BackupValue.Integer(1)

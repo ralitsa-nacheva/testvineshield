@@ -882,4 +882,5 @@
   <string name="backup_saved">The file provider reported that the encrypted file was saved. Restore remains unavailable in this build.</string>
   <string name="backup_save_cancelled">Saving was cancelled.</string>
   <string name="backup_save_interrupted">The operation was interrupted or the session is unavailable. An encrypted file may remain; it may be incomplete.</string>
+    <string name="backup_catalogue_ownership">Some older catalogue entries need an ownership review before a complete private backup can be saved. Your records have been preserved.</string>
 </resources>

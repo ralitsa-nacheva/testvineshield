@@ -185,7 +185,7 @@ interface DiseaseOccurrenceDao {
         expectedUpdatedAt: Long, observedOn: LocalDate, diseaseCode: String, symptomCode: String
     ): Boolean
 
-    @Query("SELECT MIN(symptom_id) FROM symptom WHERE code = :code")
+    @Query("SELECT MIN(symptom_id) FROM symptom WHERE code = :code AND is_predefined = 1 AND workspace_id IS NULL")
     suspend fun findReferenceSymptomId(code: String): Long?
 
     @Insert
@@ -207,7 +207,8 @@ interface DiseaseOccurrenceDao {
                 name = symptom.label,
                 plantPart = symptom.plantPart,
                 phenologicalStage = symptom.referenceStage,
-                notes = ""
+                notes = "",
+                isPredefined = true
             )
         )
         insertObservedReferenceSymptom(OccurrenceSymptomCrossRef(occurrenceId, symptomId, observedOn, "", notes))

@@ -14,7 +14,8 @@ class SymptomMapper {
             name = entity.name,
             plantPart = entity.plantPart,
             phenologicalStage = entity.phenologicalStage,
-            notes = entity.notes
+            notes = entity.notes,
+            isPredefined = entity.isPredefined
         )
     }
 
@@ -27,7 +28,8 @@ class SymptomMapper {
             name = domain.name,
             plantPart = domain.plantPart,
             phenologicalStage = domain.phenologicalStage,
-            notes = domain.notes
+            notes = domain.notes,
+            isPredefined = domain.isPredefined
         )
     }
 }

@@ -32,7 +32,8 @@ class DiseaseRepositoryImpl(
     private val diseaseMapper: DiseaseMapper,
     private val diseaseOccurrenceMapper: DiseaseOccurrenceMapper,
     private val symptomMapper: SymptomMapper,
-    private val diseaseAlertMapper: DiseaseAlertMapper
+    private val diseaseAlertMapper: DiseaseAlertMapper,
+    private val workspaceCatalogue: com.rncoding.testvineshield.core.domain.repository.WorkspaceCatalogueRepository
 ) : DiseaseRepository {
     override fun observeOwnedBlockOccurrences(
         ownerId: Long, vineyardId: Long, blockId: Long
@@ -134,27 +135,11 @@ class DiseaseRepositoryImpl(
         diseaseDao.observePredefinedDiseases().map { rows -> rows.map(diseaseMapper::toDomain) }
 
 
-    override fun observeDiseaseCatalog():
-            Flow<List<DiseaseDomainModel>> {
-        return diseaseDao
-            .observeDiseases()
-            .map { entities ->
-                entities.map(
-                    diseaseMapper::toDomain
-                )
-            }
-    }
+    override fun observeDiseaseCatalog(): Flow<List<DiseaseDomainModel>> =
+        workspaceCatalogue.observeDiseases()
 
-    override fun observeSymptoms():
-            Flow<List<SymptomDomainModel>> {
-        return symptomDao
-            .observeSymptoms()
-            .map { entities ->
-                entities.map(
-                    symptomMapper::toDomain
-                )
-            }
-    }
+    override fun observeSymptoms(): Flow<List<SymptomDomainModel>> =
+        workspaceCatalogue.observeSymptoms()
 
     override fun observeDiseaseOccurrences(
         blockId: Long
@@ -202,78 +187,18 @@ class DiseaseRepositoryImpl(
     }
 
 
-    override suspend fun getDisease(
-        diseaseId: Long
-    ): DiseaseDomainModel? {
-        require(diseaseId > 0L) {
-            "Disease ID must be positive."
-        }
+    override suspend fun getDisease(diseaseId: Long): DiseaseDomainModel? =
+        workspaceCatalogue.getDisease(diseaseId)
 
-        return diseaseDao
-            .getDiseaseById(diseaseId)
-            ?.let(diseaseMapper::toDomain)
-    }
+    override suspend fun createDisease(disease: DiseaseDomainModel): Long =
+        workspaceCatalogue.createDisease(disease)
 
-    override suspend fun createDisease(
-        disease: DiseaseDomainModel
-    ): Long {
-        require(disease.diseaseId == 0L) {
-            "New disease must have ID 0."
-        }
+    override suspend fun updateDisease(disease: DiseaseDomainModel): Boolean =
+        workspaceCatalogue.updateDisease(disease)
 
-        val entity = diseaseMapper.toEntity(
-            disease.copy(
-                isPredefined = false
-            )
-        )
+    override suspend fun deleteDisease(diseaseId: Long): Boolean =
+        workspaceCatalogue.deleteDisease(diseaseId)
 
-        return diseaseDao.insertDisease(entity)
-    }
-
-    override suspend fun updateDisease(
-        disease: DiseaseDomainModel
-    ): Boolean {
-        require(disease.diseaseId > 0L) {
-            "Disease ID must be positive."
-        }
-
-        val updatedRows = diseaseDao.updateCustomDisease(
-            diseaseId = disease.diseaseId,
-            code = disease.code,
-            name = disease.name,
-            description = disease.description,
-            vectors = disease.vectors,
-            factors = disease.factors,
-            treatmentSuggestion = disease.treatmentSuggestion
-        )
-
-        return updatedRows == 1
-    }
-
-    override suspend fun deleteDisease(
-        diseaseId: Long
-    ): Boolean {
-        require(diseaseId > 0L) {
-            "Disease ID must be positive."
-        }
-
-        val deletedRows =
-            diseaseDao.deleteUnreferencedCustomDisease(
-                diseaseId = diseaseId
-            )
-
-        return deletedRows == 1
-    }
-
-
-    override suspend fun isDiseaseReferenced(
-        diseaseId: Long
-    ): Boolean {
-        require(diseaseId > 0L) {
-            "Disease ID must be positive."
-        }
-
-        return diseaseDao.isDiseaseReferenced(diseaseId)
-    }
-
+    override suspend fun isDiseaseReferenced(diseaseId: Long): Boolean =
+        workspaceCatalogue.isDiseaseReferenced(diseaseId)
 }

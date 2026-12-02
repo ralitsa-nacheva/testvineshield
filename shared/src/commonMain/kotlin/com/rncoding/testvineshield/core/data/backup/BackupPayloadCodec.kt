@@ -74,7 +74,7 @@ internal object BackupPayloadCodec {
 
     private fun validate(snapshot: OwnedBackupSnapshot, checkCancellation: () -> Unit) {
         try {
-            if (snapshot.tables.size != 25 || snapshot.capturedAtMillis < 0) invalid()
+            if (snapshot.tables.size !in 25..26 || snapshot.capturedAtMillis < 0) invalid()
             var rows = 0L
             var cells = 0L
             var textBytes = 0L
@@ -140,8 +140,8 @@ internal object BackupPayloadCodec {
                 '{', '[' -> {
                     noteValue(ScalarKind.Other)
                     limit(stack.size < 12)
-                    if (char == '{') { objects++; limit(objects <= MAX_CELLS + 26) }
-                    else { arrays++; limit(arrays <= MAX_ROWS + 101L) }
+                    if (char == '{') { objects++; limit(objects <= MAX_CELLS + 27) }
+                    else { arrays++; limit(arrays <= MAX_ROWS + 105L) }
                     stack.add(Frame(char == '{')); i++
                 }
                 '}', ']' -> {

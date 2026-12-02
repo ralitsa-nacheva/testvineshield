@@ -22,7 +22,7 @@ def policy():
                            pk=re.findall(r'"([^"]+)"', pk),
                            refs=re.findall(r'BackupReference\("([^"]+)", "([^"]+)", "([^"]+)"\)', refs),
                            owner=owner == 'true', sql=sql.strip()))
-    assert len(result) == 25, 'Policy parser/table count drift'
+    assert len(result) == 26, 'Policy parser/table count drift'
     return result
 
 
@@ -54,7 +54,7 @@ def run():
                'disease': 100, 'symptom': 101}
         def identity(table, owner):
             table = {'spray_application': 'activity', 'weather_history_source': 'weather_history', 'weather_source': 'vineyard'}.get(table, table)
-            if table in ('disease', 'symptom'): return ids[table]
+            if table in ('disease', 'symptom'): return ids[table] + (owner - 1) * 1000
             return ids.get(table, 30 + next(i for i,s in enumerate(specs) if s['name'] == table)) + (owner - 1) * 1000
         for spec in specs:
             for owner in ([1, 2] if spec['owner'] else [1]):
@@ -64,6 +64,8 @@ def run():
                 for column, table, target in spec['refs']:
                     row[column] = identity(table, owner)
                 if 'user_id' in row: row['user_id'] = owner
+                if 'owner_user_id' in row: row['owner_user_id'] = owner
+                if 'is_predefined' in row: row['is_predefined'] = 0
                 if 'name' in row: row['name'] = 'Owned' if owner == 1 else 'PRIVATE_OTHER_OWNER'
                 db.execute('INSERT INTO "' + spec['name'] + '" VALUES(' + ','.join('?' for _ in row) + ')', list(row.values()))
         for spec in specs:
@@ -98,7 +100,7 @@ def run():
             assert reader.execute('SELECT name FROM vineyard').fetchone()[0] == 'after'
         finally:
             writer.close(); reader.close()
-    return {'status': 'passed', 'queries': len(specs), 'classified_application_tables': 27,
+    return {'status': 'passed', 'queries': len(specs), 'classified_application_tables': 28,
             'checks': ['two-owner scope for every SELECT', 'unknown owner has no owned rows',
                        'explicit columns/no credential table selection', 'cross-owner link fixture', 'SQLite WAL snapshot consistency'],
             'limits': 'Minimal SQL fixtures and bounded source parsing, not Kotlin/Room/native execution or restore validation.'}

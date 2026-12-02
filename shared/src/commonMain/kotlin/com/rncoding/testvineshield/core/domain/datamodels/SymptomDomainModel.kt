@@ -8,5 +8,6 @@ data class SymptomDomainModel
  val name: String,
  val plantPart: String,
  val phenologicalStage: PhenologicalStage,
- val notes: String
+ val notes: String,
+ val isPredefined: Boolean = false
 )

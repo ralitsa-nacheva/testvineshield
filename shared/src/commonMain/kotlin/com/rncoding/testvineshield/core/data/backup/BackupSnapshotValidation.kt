@@ -2,7 +2,7 @@ package com.rncoding.testvineshield.core.data.backup
 
 import com.rncoding.testvineshield.core.domain.backup.*
 
-internal enum class BackupSnapshotFailure { Schema, Limit, MissingOwner, InvalidGraph, UnsupportedValue }
+internal enum class BackupSnapshotFailure { Schema, Limit, MissingOwner, InvalidGraph, UnsupportedValue, UnresolvedCatalogueOwnership }
 internal class BackupSnapshotException(val reason: BackupSnapshotFailure) :
     IllegalStateException("Backup snapshot rejected: ${reason.name}.")
 
@@ -14,9 +14,13 @@ internal fun snapshotCheck(condition: Boolean, reason: BackupSnapshotFailure) {
 internal object BackupSnapshotValidation {
     fun validate(snapshot: OwnedBackupSnapshot, checkCancellation: () -> Unit = {}) {
         fun valid(condition: Boolean) = snapshotCheck(condition, BackupSnapshotFailure.InvalidGraph)
-        valid(snapshot.payloadVersion == 1 && snapshot.sourceRoomVersion == BackupTablePolicy.ROOM_VERSION)
+        val sourceSpecs = when {
+            snapshot.payloadVersion == 1 && snapshot.sourceRoomVersion == 12 -> LegacyBackupTablePolicyV1.tables
+            snapshot.payloadVersion == 2 && snapshot.sourceRoomVersion == 13 -> BackupTablePolicy.tables
+            else -> { valid(false); emptyList() }
+        }
         valid(snapshot.sourceOwnerId > 0)
-        val specs = BackupTablePolicy.tables.associateBy { it.name }
+        val specs = sourceSpecs.associateBy { it.name }
         valid(snapshot.tables.map { it.name }.toSet() == specs.keys && snapshot.tables.size == specs.size)
         val tables = snapshot.tables.associateBy { it.name }
         for (table in snapshot.tables) {
@@ -52,6 +56,18 @@ internal object BackupSnapshotValidation {
         }
         fun tableRows(name: String) = tables.getValue(name).let { table ->
             table.rows.map { row -> table.columns.zip(row).toMap() }
+        }
+        if (snapshot.payloadVersion == 2) {
+            val workspaces = tableRows("workspace")
+            valid(workspaces.size == 1 && workspaces.all { it["owner_user_id"] == BackupValue.Integer(snapshot.sourceOwnerId) })
+            val scopes = workspaces.map { it.getValue("workspace_id") }.toSet()
+            for (name in listOf("disease", "symptom")) {
+                valid(tableRows(name).all { row ->
+                    val builtIn = row["is_predefined"] == BackupValue.Integer(1)
+                    if (builtIn) row["workspace_id"] == BackupValue.Null
+                    else row["is_predefined"] == BackupValue.Integer(0) && row["workspace_id"] in scopes
+                })
+            }
         }
         valid(tableRows("vineyard").all { it["user_id"] == BackupValue.Integer(snapshot.sourceOwnerId) })
         val blockVineyard = tableRows("block").associate { it.getValue("block_id") to it.getValue("vineyard_id") }

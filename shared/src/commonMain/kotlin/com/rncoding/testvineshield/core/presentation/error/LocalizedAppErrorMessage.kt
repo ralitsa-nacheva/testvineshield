@@ -13,6 +13,7 @@ internal fun localizedAppErrorMessage(error: AppError): String = when (error) {
     AppInitializationError -> stringResource(Res.string.startup_data_unavailable)
     is AuthError, is SecurityError, is ValidationError -> localizedAuthErrorMessage(error)
     is BackupError -> stringResource(when (error.reason) {
+        BackupFailure.CatalogueOwnership -> Res.string.backup_catalogue_ownership
         BackupFailure.InvalidPassphrase -> Res.string.backup_invalid_passphrase
         BackupFailure.InvalidData -> Res.string.backup_invalid_data
         BackupFailure.TooLarge -> Res.string.backup_too_large

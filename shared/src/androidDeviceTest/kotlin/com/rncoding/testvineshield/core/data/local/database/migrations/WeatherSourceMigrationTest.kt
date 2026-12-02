@@ -39,31 +39,54 @@ class WeatherSourceMigrationTest {
         c.execSQL("PRAGMA user_version=9")
     } }
     private fun open(name: String)=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,name))
-    private fun snapshot(c: SQLiteConnection): Map<String,List<List<String>>> {
-        val names=mutableListOf<String>(); val q=c.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name!='room_master_table' AND name!='block_stage_observation' AND name NOT LIKE 'weather_source' AND name NOT LIKE 'weather_history_source' AND name NOT LIKE 'weather_cache_status' AND name NOT LIKE 'weather_history_archive' ORDER BY name")
-        try { while(q.step()) names.add(q.getText(0)) } finally { q.close() }
+    /** Freeze the source shape before opening the latest builder. New tables/columns are
+     * verified separately; every original table/column stays in the preservation comparison.
+     */
+    private fun sourceColumns(c: SQLiteConnection): Map<String,List<String>> {
+        val names = mutableListOf<String>()
+        val query = c.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name!='room_master_table' ORDER BY name")
+        try { while (query.step()) names.add(query.getText(0)) } finally { query.close() }
         return names.associateWith { table ->
-            val fields=mutableListOf<String>(); val info=c.prepare("PRAGMA table_info(`$table`)")
-            try { while(info.step()) {
-                val field = info.getText(1)
-                if (table != "block" || field != "stage_observed_on") fields.add(field)
-            } } finally { info.close() }
-            val rows=c.prepare("SELECT "+fields.joinToString { "quote(`$it`)" }+" FROM `$table`")
-            try { buildList { while(rows.step()) add(fields.indices.map { rows.getText(it) }) }.sortedBy { it.toString() } } finally { rows.close() }
+            val fields = mutableListOf<String>()
+            val info = c.prepare("PRAGMA table_info(`$table`)")
+            try { while (info.step()) fields.add(info.getText(1)) } finally { info.close() }
+            fields
         }
     }
+    private fun snapshot(c: SQLiteConnection, columns: Map<String,List<String>>): Map<String,List<List<String>>> =
+        columns.mapValues { (table, fields) ->
+            val rows = c.prepare("SELECT " + fields.joinToString { "quote(`$it`)" } + " FROM `$table`")
+            try {
+                buildList { while (rows.step()) add(fields.indices.map { rows.getText(it) }) }.sortedBy { it.toString() }
+            } finally { rows.close() }
+        }
     private suspend fun move(db: VineshieldDatabase,latitude: Double) {
         val v=assertNotNull(db.vineyardDao().getVineyard(1,10))
         assertEquals(1,db.vineyardDao().updateVineyard(10,1,v.name,v.size,v.country,v.city,latitude,v.longitude,v.timeZone,v.elevation,v.updatedAt,v.sizeUnit))
     }
     @Test fun installedUpgradePreservesAllOldTablesAndDoesNotGuessLegacyProvenance(): Unit=runBlocking {
         val name="r06b2-preserve-${UUID.randomUUID()}.db"; seed(name); var before: Map<String,List<List<String>>>?=null
-        raw(name) { before=snapshot(it) }; val db=open(name)
+        var columns: Map<String,List<String>> = emptyMap()
+        raw(name) { columns = sourceColumns(it); before = snapshot(it, columns) }
+        val db=open(name)
         try {
             assertNotNull(db.weatherCacheDao().generation(10))
             assertTrue(db.weatherCacheDao().observeHistory(10,0).first().isEmpty())
             assertNotNull(db.weatherHistoryDao().getLatestWeatherByVineyard(10))
-            db.close(); raw(name) { assertEquals(before,snapshot(it)) }
+            assertNotNull(db.workspaceCatalogueDao().workspaceForOwner(1))
+            assertNull(db.workspaceCatalogueDao().workspaceForOwner(999))
+            db.close(); raw(name) { connection ->
+                assertEquals(before, snapshot(connection, columns))
+                val workspaces = connection.prepare("SELECT workspace_id, owner_user_id FROM workspace ORDER BY workspace_id")
+                try {
+                    assertTrue(workspaces.step())
+                    assertTrue(workspaces.getLong(0) > 0L)
+                    assertEquals(1L, workspaces.getLong(1))
+                    assertFalse(workspaces.step())
+                } finally { workspaces.close() }
+                val foreignKeys = connection.prepare("PRAGMA foreign_key_check")
+                try { assertFalse(foreignKeys.step()) } finally { foreignKeys.close() }
+            }
         } finally { db.close(); context.deleteDatabase(name) }
     }
     @Test fun schemaTenUpgradeKeepsLegacyStageAndPersistsAnExplicitDate(): Unit = runBlocking {

@@ -49,15 +49,13 @@ class AppInitializationIntegrationTest {
     }
 
     @Test
-    fun initializationCanRecoverAfterAConflictingLegacyRowIsRemoved(): Unit = runBlocking {
+    fun initializationPreservesLegacyCodeCollisionWithoutBlockingBuiltins(): Unit = runBlocking {
         val dao = database.diseaseDao()
         val legacy = PredefinedDiseaseCatalogue.diseases.last().copy(isPredefined = false)
         val id = dao.insertDisease(legacy)
-        assertFailsWith<IllegalStateException> { initializer.ensureInitialized() }
-        assertEquals(listOf(legacy.copy(diseaseId = id)), dao.observeDiseases().first())
-        // Explicit test setup repair. Production startup never deletes user records.
-        assertEquals(1, dao.deleteUnreferencedCustomDisease(id))
         initializer.ensureInitialized()
-        assertEquals(3, dao.observeDiseases().first().size)
+        assertEquals(legacy.copy(diseaseId = id), dao.getDiseaseById(id))
+        assertEquals(4, dao.observeDiseases().first().size)
+        assertEquals(3, dao.observePredefinedDiseases().first().size)
     }
 }

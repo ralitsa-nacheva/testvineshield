@@ -48,6 +48,11 @@ class BackupSnapshotRepositoryImpl internal constructor(
                     statement.bindLong(1, ownerId); statement.step()
                 }
                 snapshotCheck(ownerExists, BackupSnapshotFailure.MissingOwner)
+                val unresolved = usePrepared("""
+                    SELECT EXISTS(SELECT 1 FROM disease WHERE is_predefined = 0 AND workspace_id IS NULL)
+                    OR EXISTS(SELECT 1 FROM symptom WHERE is_predefined = 0 AND workspace_id IS NULL)
+                """.trimIndent()) { statement -> check(statement.step()); statement.getLong(0) != 0L }
+                snapshotCheck(!unresolved, BackupSnapshotFailure.UnresolvedCatalogueOwnership)
                 val tables = BackupTablePolicy.tables.map { spec ->
                     context.ensureActive()
                     val actualColumns = usePrepared("PRAGMA table_info(\"${spec.name}\")") { statement ->
@@ -87,7 +92,7 @@ class BackupSnapshotRepositoryImpl internal constructor(
                     }
                     BackupTable(spec.name, spec.columns, tableRows)
                 }
-                OwnedBackupSnapshot(sourceRoomVersion = version.toInt(), sourceOwnerId = ownerId,
+                OwnedBackupSnapshot(payloadVersion = 2, sourceRoomVersion = version.toInt(), sourceOwnerId = ownerId,
                     capturedAtMillis = capturedAtMillis, tables = tables)
             }
         }
@@ -95,6 +100,11 @@ class BackupSnapshotRepositoryImpl internal constructor(
         BackupSnapshotValidation.validate(snapshot) { context.ensureActive() }
         Result.Success(snapshot)
     } catch (cancelled: CancellationException) { throw cancelled }
+    catch (error: BackupSnapshotException) {
+        if (error.reason == BackupSnapshotFailure.UnresolvedCatalogueOwnership)
+            Result.Error(BackupError(BackupFailure.CatalogueOwnership))
+        else Result.Error(DatabaseError.Unknown(DatabaseError.Operation.READ, error))
+    }
     catch (error: Exception) { Result.Error(DatabaseError.Unknown(DatabaseError.Operation.READ, error)) }
     }
 }

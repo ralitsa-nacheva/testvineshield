@@ -135,7 +135,7 @@ interface DiseaseDao {
         """
     SELECT *
     FROM disease
-    WHERE code = :code
+    WHERE code = :code AND is_predefined = 1
     LIMIT 1
     """
     )

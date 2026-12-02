@@ -6,6 +6,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabase
+import com.rncoding.testvineshield.core.data.local.database.buildVineshieldDatabase
 import com.rncoding.testvineshield.core.data.local.database.entities.*
 import com.rncoding.testvineshield.core.domain.backup.*
 import com.rncoding.testvineshield.core.domain.error.*
@@ -25,7 +26,7 @@ class BackupSnapshotIntegrationTest {
     private val date = LocalDate(2026, 12, 1)
     @Before fun prepare(): Unit = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        db = Room.inMemoryDatabaseBuilder<VineshieldDatabase>(context).setDriver(BundledSQLiteDriver()).build()
+        db = buildVineshieldDatabase(Room.inMemoryDatabaseBuilder<VineshieldDatabase>(context))
         owner = db.userDao().insertUser(UserEntity(email = "snapshot-owner@example.invalid", passwordHash = "NEVER_EXPORT", passwordSalt = "NEVER_EXPORT_SALT"))
         val other = db.userDao().insertUser(UserEntity(email = "snapshot-other@example.invalid", passwordHash = "OTHER_SECRET", passwordSalt = "OTHER_SALT"))
         vineyard = addVineyard(owner, "Лозе 🌿")
@@ -41,7 +42,7 @@ class BackupSnapshotIntegrationTest {
 
     @Test fun allQueriesRunOnRealSchemaAndPreserveOwnedValues(): Unit = runBlocking {
         val result = assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(owner, 100)).data
-        assertEquals(25, result.tables.size)
+        assertEquals(26, result.tables.size)
         assertFalse(result.tables.any { it.name in setOf("user", "security_settings") })
         val table = result.tables.single { it.name == "vineyard" }
         assertEquals(1, table.rows.size)
@@ -67,7 +68,7 @@ class BackupSnapshotIntegrationTest {
         val block = db.blockDao().insertBlock(BlockEntity(0, secondVineyard, "Second block", null, "", "", "", null, null, null, null))
         db.useWriterConnection { connection ->
             connection.usePrepared("""INSERT INTO activity(activity_id,vineyard_id,block_id,activity_type,activity_description,season,priority,status,planned_at,created_at,updated_at)
-                VALUES(900,?1,?2,'pruning','fixture','2026','NORMAL','PLANNED','2026-12-01',0,0)""") {
+                VALUES(900,?1,?2,'pruning','fixture','2026','medium','planned','2026-12-01',0,0)""") {
                 it.bindLong(1, vineyard); it.bindLong(2, block); it.step()
             }
         }

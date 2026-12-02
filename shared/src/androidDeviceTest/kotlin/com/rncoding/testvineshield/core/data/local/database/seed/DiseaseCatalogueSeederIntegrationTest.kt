@@ -87,7 +87,7 @@ class DiseaseCatalogueSeederIntegrationTest {
     }
 
     @Test
-    fun reservedCodeConflictRollsBackEarlierInsertsAndPreservesCustomRow(): Unit = runBlocking {
+    fun legacyReservedCodeDoesNotBlockBuiltinsOrOverwriteCustomRow(): Unit = runBlocking {
         // A conflict at the LAST catalogue entry forces earlier inserts to occur
         // inside the transaction before it fails. This verifies real rollback.
         val custom = PredefinedDiseaseCatalogue.diseases.last().copy(
@@ -95,8 +95,8 @@ class DiseaseCatalogueSeederIntegrationTest {
         )
         val id = dao.insertDisease(custom)
         val before = dao.observeDiseases().first()
-        assertFailsWith<IllegalStateException> { seeder.seed() }
-        assertEquals(before, dao.observeDiseases().first())
+        seeder.seed()
+        assertEquals(before.size + 3, dao.observeDiseases().first().size)
         assertEquals(custom.copy(diseaseId = id), dao.getDiseaseById(id))
     }
 

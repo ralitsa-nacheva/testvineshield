@@ -49,7 +49,7 @@ class MeasurementUnitMigrationTest {
             } finally { old.close() }
             val migrated = buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context, name))
             database = migrated
-            // First query opens Room, runs 1->2 and validates the actual compiler-generated target schema.
+            // First query opens Room, runs the full 1->13 chain and validates the compiler-generated target schema.
             val vineyard = assertNotNull(migrated.vineyardDao().getVineyard(1, 10))
             val block = assertNotNull(migrated.blockDao().getBlockById(10, 20))
             assertNull(vineyard.sizeUnit); assertNull(block.areaUnit); assertNull(block.rowSpacingUnit)
@@ -59,7 +59,7 @@ class MeasurementUnitMigrationTest {
             try {
                 assertEquals(before, snapshot(upgraded))
                 val version = upgraded.prepare("PRAGMA user_version")
-                try { assertTrue(version.step()); assertEquals(12L, version.getLong(0)) } finally { version.close() }
+                try { assertTrue(version.step()); assertEquals(13L, version.getLong(0)) } finally { version.close() }
                 val foreignKeys = upgraded.prepare("PRAGMA foreign_key_check")
                 try { assertFalse(foreignKeys.step()) } finally { foreignKeys.close() }
             } finally { upgraded.close() }

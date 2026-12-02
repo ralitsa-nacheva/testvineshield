@@ -24,6 +24,8 @@ import com.rncoding.testvineshield.core.data.local.database.daos.VineyardDao
 import com.rncoding.testvineshield.core.data.local.database.daos.WeatherCalculationsDao
 import com.rncoding.testvineshield.core.data.local.database.daos.WeatherHistoryDao
 import com.rncoding.testvineshield.core.data.local.database.daos.WeatherForecastDao
+import com.rncoding.testvineshield.core.data.local.database.entities.WorkspaceEntity
+import com.rncoding.testvineshield.core.data.local.database.daos.WorkspaceCatalogueDao
 import com.rncoding.testvineshield.core.data.local.database.entities.ActivityEntity
 import com.rncoding.testvineshield.core.data.local.database.entities.BlockEntity
 import com.rncoding.testvineshield.core.data.local.database.entities.DiseaseEntity
@@ -55,13 +57,13 @@ import com.rncoding.testvineshield.core.data.local.database.daos.WeatherCacheDao
 
 import com.rncoding.testvineshield.core.data.local.database.entities.BlockStageObservationEntity
 
-@Database(entities = [BlockStageObservationEntity::class, ActivityEntity::class, BlockEntity::class, DiseaseAlertEntity::class,
+@Database(entities = [WorkspaceEntity::class, BlockStageObservationEntity::class, ActivityEntity::class, BlockEntity::class, DiseaseAlertEntity::class,
     DiseaseEntity::class, DiseaseOccurrenceEntity::class, DiseaseRiskMonitoringConfigurationEntity::class,
     DiseaseRiskEvaluationEntity::class, DiseaseRiskModelStateEntity::class, DiseaseSymptomCrossRef::class,
     HarvestEntity::class, ObservedSymptomEntity::class, OccurrenceActivityCrossRef::class,
     OccurrenceSymptomCrossRef::class, SecuritySettingsEntity::class, SymptomEntity::class, UserEntity::class,
     VineyardEntity::class, WeatherCalculationEntity::class, WeatherHistoryEntity::class, WeatherForecastEntity::class, SprayApplicationEntity::class, SprayProductEntity::class, WeatherSourceEntity::class, WeatherHistorySourceEntity::class, WeatherCacheStatusEntity::class, WeatherHistoryArchiveEntity::class],
-    version = 12)
+    version = 13)
 @TypeConverters(LocalDateRoomConverters::class, DomainEnumRoomConverters::class, MeasurementUnitRoomConverters::class)
 @ConstructedBy(VineshieldConstructor::class)
 
@@ -69,6 +71,7 @@ abstract class VineshieldDatabase: RoomDatabase() {
     companion object {
         const val DB_NAME = "vine_shield.db"
     }
+    abstract fun workspaceCatalogueDao(): WorkspaceCatalogueDao
     abstract fun weatherCacheDao(): WeatherCacheDao
     abstract fun vineyardDao(): VineyardDao
     abstract fun activityDao(): ActivityDao

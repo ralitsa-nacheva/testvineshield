@@ -6,6 +6,11 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabase
+import com.rncoding.testvineshield.core.data.local.database.buildVineshieldDatabase
+import com.rncoding.testvineshield.core.data.repository.WorkspaceCatalogueRepositoryImpl
+import com.rncoding.testvineshield.core.domain.auth.AuthenticatedUserSource
+import com.rncoding.testvineshield.core.domain.datamodels.UserDomainModel
+import kotlinx.coroutines.flow.flowOf
 
 import com.rncoding.testvineshield.core.data.local.database.entities.DiseaseEntity
 
@@ -41,6 +46,7 @@ import kotlin.test.assertTrue
 @RunWith(AndroidJUnit4::class)
 class DiseaseDaoIntegrationTest {
 
+    private val catalogueUser = UserDomainModel(1L, "catalogue@example.invalid")
     private lateinit var database: VineshieldDatabase
     private lateinit var diseaseDao: DiseaseDao
 
@@ -59,11 +65,9 @@ class DiseaseDaoIntegrationTest {
             .getInstrumentation()
             .targetContext
 
-        database = Room.inMemoryDatabaseBuilder<VineshieldDatabase>(
-            context
-        )
-            .setDriver(BundledSQLiteDriver())
-            .build()
+        database = buildVineshieldDatabase(Room.inMemoryDatabaseBuilder<VineshieldDatabase>(context))
+        runBlocking { database.userDao().insertUser(UserEntity(email = catalogueUser.userEmail,
+            passwordHash = "hash", passwordSalt = "salt")) }
 
         diseaseDao = database.diseaseDao()
         diseaseOccurrenceDao = database.diseaseOccurrenceDao()
@@ -87,7 +91,11 @@ class DiseaseDaoIntegrationTest {
         diseaseMapper = DiseaseMapper(),
         diseaseOccurrenceMapper = DiseaseOccurrenceMapper(),
         symptomMapper = SymptomMapper(),
-        diseaseAlertMapper = DiseaseAlertMapper()
+        diseaseAlertMapper = DiseaseAlertMapper(),
+        workspaceCatalogue = WorkspaceCatalogueRepositoryImpl(database, object : AuthenticatedUserSource {
+            override fun currentUserOrNull() = catalogueUser
+            override fun observeUser() = flowOf(catalogueUser)
+        }, DiseaseMapper(), SymptomMapper())
 
     )
 
@@ -102,7 +110,8 @@ class DiseaseDaoIntegrationTest {
         vectors = "Original vectors",
         factors = "Original factors",
         treatmentSuggestion = "Original treatment",
-        isPredefined = isPredefined
+        isPredefined = isPredefined,
+        workspaceId = if (isPredefined) null else 1L
     )
 
     @Test

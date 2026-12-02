@@ -425,6 +425,10 @@ val commonModule =
             )
         }
 
+        single<com.rncoding.testvineshield.core.domain.repository.WorkspaceCatalogueRepository> {
+            com.rncoding.testvineshield.core.data.repository.WorkspaceCatalogueRepositoryImpl(get(), get<com.rncoding.testvineshield.core.domain.auth.AuthenticatedUserProvider>(), get(), get())
+        }
+
         single<DiseaseRepository> {
             DiseaseRepositoryImpl(
                 diseaseDao = get(),
@@ -434,7 +438,8 @@ val commonModule =
                 diseaseMapper = get(),
                 diseaseOccurrenceMapper = get(),
                 symptomMapper = get(),
-                diseaseAlertMapper = get()
+                diseaseAlertMapper = get(),
+                workspaceCatalogue = get()
             )
         }
 
