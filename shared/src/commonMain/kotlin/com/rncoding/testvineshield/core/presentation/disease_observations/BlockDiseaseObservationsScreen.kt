@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rncoding.testvineshield.core.domain.datamodels.*
 import com.rncoding.testvineshield.core.domain.datamodels.CompletedBlockActivity
 import com.rncoding.testvineshield.core.domain.datamodels.BlockDiseaseObservation
 import com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus
@@ -43,7 +44,7 @@ fun BlockDiseaseObservationsScreen(
         parameters = { parametersOf(DiseaseObservationsKey(ownerId, vineyardId, blockId)) }
     )
     val state by model.state.collectAsStateWithLifecycle()
-    val diseaseLabels = state.diseases.associate { it.diseaseId to builtInDiseaseName(it.code, it.name) }
+    val diseaseLabels = state.diseases.associate { it.diseaseId to (if (it.isPredefined) builtInDiseaseName(it.code, it.name) else it.name) }
     val statusLabels = DiseaseOccurrenceStatus.entries.associateWith { localizedOccurrenceStatus(it) }
     val busyChanged by rememberUpdatedState(onBusyChanged)
     DisposableEffect(state.saving) {
@@ -58,7 +59,7 @@ fun BlockDiseaseObservationsScreen(
         }
         AlertDialog(
             onDismissRequest = model::closeDialog,
-            title = { Text(builtInDiseaseName(observation.diseaseCode, observation.diseaseName)) },
+            title = { Text(observationName(observation)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(Res.string.observation_observed, observation.observedOn.toString(), observation.severity))
@@ -163,7 +164,7 @@ fun BlockDiseaseObservationsScreen(
             title = { Text(stringResource(Res.string.observation_delete_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${builtInDiseaseName(observation.diseaseCode, observation.diseaseName)} · ${observation.observedOn}")
+                    Text("${observationName(observation)} · ${observation.observedOn}")
                     Text(stringResource(Res.string.observation_delete_warning))
                     state.dialogError?.let { Text(localizedObservationIssue(it), color = MaterialTheme.colorScheme.error) }
                 }
@@ -179,14 +180,34 @@ fun BlockDiseaseObservationsScreen(
         )
     }
 
-    var diseaseCode by rememberSaveable(ownerId, vineyardId, blockId) { mutableStateOf<String?>(null) }
+    state.dialog?.takeIf { it.kind == ObservationDialog.Kind.CATALOGUE_SYMPTOM }?.let { dialog ->
+        val existing = dialog.catalogueSymptom
+        val linkedIds = state.catalogue?.links.orEmpty().filter { it.diseaseId == dialog.observation.diseaseId }.map { it.symptomId }.toSet()
+        val choices = state.catalogue?.symptoms.orEmpty().filter {
+            if (existing == null) it.symptomId in linkedIds else it.symptomId == existing.symptomId
+        }
+        CatalogueSightingDialog(dialog.observation,existing,choices,state.saving,state.dialogError,
+            model::closeDialog,model::saveCatalogueSymptom)
+    }
+    state.dialog?.takeIf { it.kind == ObservationDialog.Kind.REMOVE_CATALOGUE_SYMPTOM }?.let { dialog ->
+        AlertDialog(onDismissRequest = model::closeDialog,
+            title = { Text(stringResource(Res.string.p03_remove_sighting)) },
+            text = { Column { Text(stringResource(Res.string.p03_remove_confirmation));
+                dialog.catalogueSymptom?.let { Text("${it.name} · ${it.observedOn}") }
+                state.dialogError?.let { Text(localizedObservationIssue(it),color = MaterialTheme.colorScheme.error) }
+            } },
+            confirmButton = { TextButton(onClick = userAction(model::removeCatalogueSymptom),enabled = !state.saving) { Text(stringResource(Res.string.catalogue_confirm_action)) } },
+            dismissButton = { TextButton(onClick = userAction(model::closeDialog),enabled = !state.saving) { Text(stringResource(Res.string.cancel_action)) } })
+    }
+
+    var filterDiseaseId by rememberSaveable(ownerId, vineyardId, blockId) { mutableStateOf<Long?>(null) }
     var statusName by rememberSaveable(ownerId, vineyardId, blockId) { mutableStateOf<String?>(null) }
     val status = DiseaseOccurrenceStatus.entries.firstOrNull { it.name == statusName }
-    val selectedDisease = state.diseases.firstOrNull { it.code != null && it.code == diseaseCode }
-    val visibleObservations = remember(state.observations, selectedDisease?.code, status) {
-        val selectedCode = selectedDisease?.code
+    val selectedDisease = state.diseases.firstOrNull { it.diseaseId == filterDiseaseId }
+    val visibleObservations = remember(state.observations, selectedDisease?.diseaseId, status) {
+        val selectedId = selectedDisease?.diseaseId
         state.observations.filter { observation ->
-            (selectedCode == null || observation.diseaseCode == selectedCode) &&
+            (selectedId == null || observation.diseaseId == selectedId) &&
                 (status == null || observation.status == status)
         }
     }
@@ -215,9 +236,9 @@ fun BlockDiseaseObservationsScreen(
                                 Text(stringResource(Res.string.observation_filters), style = MaterialTheme.typography.titleMedium)
                                 RecordChoice(
                                     label = stringResource(Res.string.disease_label), selected = selectedDisease,
-                                    values = state.diseases.filter { !it.code.isNullOrBlank() },
+                                    values = state.diseases,
                                     enabled = !state.saving,
-                                    text = { diseaseLabels.getValue(it.diseaseId) }, changed = { diseaseCode = it?.code },
+                                    text = { diseaseLabels.getValue(it.diseaseId) }, changed = { filterDiseaseId = it?.diseaseId },
                                     nullLabel = stringResource(Res.string.all_diseases)
                                 )
                                 RecordChoice(
@@ -229,7 +250,7 @@ fun BlockDiseaseObservationsScreen(
                                 if (selectedDisease != null || status != null) {
                                     TextButton(
                                         onClick = userAction {
-                                            diseaseCode = null
+                                            filterDiseaseId = null
                                             statusName = null
                                         },
                                         enabled = !state.saving
@@ -244,7 +265,7 @@ fun BlockDiseaseObservationsScreen(
                     items(visibleObservations, key = { "observation:${it.id}" }, contentType = { "observation-card" }) { observation ->
                         OutlinedCard(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(builtInDiseaseName(observation.diseaseCode, observation.diseaseName), style = MaterialTheme.typography.titleMedium)
+                                Text(observationName(observation), style = MaterialTheme.typography.titleMedium)
                                 Text(stringResource(Res.string.observation_summary, observation.observedOn.toString(), observation.severity, localizedOccurrenceStatus(observation.status)))
                                 observation.curedAt?.let { Text(stringResource(Res.string.observation_resolved_on, it.toString())) }
                                 observation.notes?.let { Text(it) }
@@ -265,6 +286,24 @@ fun BlockDiseaseObservationsScreen(
                                         onClick = userAction { model.openDialog(observation.id, ObservationDialog.Kind.REFERENCE_SYMPTOM) },
                                         enabled = !state.saving
                                     ) { Text(stringResource(Res.string.observation_record_symptom)) }
+                                }
+                                observation.catalogueSymptoms.forEach { recorded ->
+                                    Text("${recorded.name} · ${recorded.observedOn}")
+                                    if (recorded.notes.isNotBlank()) Text(recorded.notes)
+                                    Row {
+                                        TextButton(onClick = userAction { model.openCatalogueDialog(observation,recorded) },enabled = !state.saving) {
+                                            Text(stringResource(Res.string.p03_edit_sighting))
+                                        }
+                                        TextButton(onClick = userAction { model.openCatalogueDialog(observation,recorded,remove = true) },enabled = !state.saving) {
+                                            Text(stringResource(Res.string.p03_remove_sighting))
+                                        }
+                                    }
+                                }
+                                if (!observation.isPredefined) {
+                                    Text(stringResource(Res.string.p03_custom_notice),style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = userAction { model.openCatalogueDialog(observation) },enabled = !state.saving) {
+                                        Text(stringResource(Res.string.p03_record_sighting))
+                                    }
                                 }
                                 TextButton(
                                     onClick = userAction { model.openDialog(observation.id, ObservationDialog.Kind.STATUS) },
@@ -322,7 +361,7 @@ private fun ObservationForm(
         }
     }
 
-    val diseaseLabels = state.diseases.associate { it.diseaseId to builtInDiseaseName(it.code, it.name) }
+    val diseaseLabels = state.diseases.associate { it.diseaseId to (if (it.isPredefined) builtInDiseaseName(it.code, it.name) else it.name) }
     val disease = state.diseases.firstOrNull { it.diseaseId == diseaseId }
     val date = parseObservationDate(dateText)
     val severity = parseObservationSeverity(severityText)
@@ -377,7 +416,7 @@ private fun EditObservationDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(builtInDiseaseName(observation.diseaseCode, observation.diseaseName))
+                Text(observationName(observation))
                 observation.curedAt?.let { Text(stringResource(Res.string.observation_resolved_on, it.toString())) }
                 ObservationFields(
                     dateText, severityText, notes, !saving,
@@ -401,9 +440,7 @@ private fun EditObservationDialog(
 }
 
 private fun availableSymptoms(observation: BlockDiseaseObservation): List<ReferenceSymptom> =
-    ReferenceSymptom.forDisease(observation.diseaseCode).filter { kind ->
-        observation.referenceSymptoms.none { it.kind == kind }
-    }
+    if (observation.isPredefined) ReferenceSymptom.forDisease(observation.diseaseCode) else emptyList()
 
 @Composable
 private fun ReferenceSymptomDialog(
@@ -569,3 +606,39 @@ private fun parseObservationDate(text: String): LocalDate? = try {
 private fun parseObservationSeverity(text: String): Int? =
     text.trim().toIntOrNull()?.takeIf { it in 0..100 }
 
+
+@Composable
+private fun observationName(value: BlockDiseaseObservation): String =
+    if (value.isPredefined) builtInDiseaseName(value.diseaseCode,value.diseaseName) else value.diseaseName
+
+@Composable
+private fun CatalogueSightingDialog(parent: BlockDiseaseObservation,existing: RecordedCatalogueSymptom?,
+    choices: List<SymptomDomainModel>,saving: Boolean,error: ObservationIssue?,onClose: () -> Unit,
+    onSave: (Long,LocalDate,String) -> Unit) {
+    var selectedId by rememberSaveable(parent.id,existing?.symptomId,existing?.observedOn?.toString()) { mutableStateOf(existing?.symptomId) }
+    var dateText by rememberSaveable(parent.id,existing?.symptomId,existing?.observedOn?.toString()) { mutableStateOf(existing?.observedOn?.toString().orEmpty()) }
+    var notes by rememberSaveable(parent.id,existing?.symptomId,existing?.observedOn?.toString()) { mutableStateOf(existing?.notes.orEmpty()) }
+    val selected = choices.firstOrNull { it.symptomId == selectedId }
+    val symptomLabels = choices.associate { value ->
+        val reference = ReferenceSymptom.entries.firstOrNull { it.code == value.code }
+        value.symptomId to if (value.isPredefined && reference != null) referenceSymptomName(reference) else value.name
+    }
+    val date = parseObservationDate(dateText)
+    val activity = LocalUserActivity.current
+    AlertDialog(onDismissRequest = onClose,
+        title = { Text(stringResource(Res.string.p03_record_sighting)) },
+        text = { Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            InfoHelp(title = stringResource(Res.string.p03_record_sighting),text = stringResource(Res.string.p03_repeated_help))
+            if (choices.isEmpty()) Text(stringResource(Res.string.p03_link_first))
+            RecordChoice(label = stringResource(Res.string.p03_symptom_choice),selected = selected,values = choices,
+                enabled = !saving && existing == null,text = { value -> symptomLabels.getValue(value.symptomId) },changed = { selectedId = it?.symptomId },allowUnknown = false)
+            OutlinedTextField(dateText,{ activity();dateText = it },label = { Text(stringResource(Res.string.observation_date_label)) },
+                enabled = !saving,singleLine = true,isError = dateText.isNotBlank() && date == null,modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(notes,{ activity();notes = it },label = { Text(stringResource(Res.string.notes_optional)) },
+                enabled = !saving,isError = notes.trim().length > 4000,modifier = Modifier.fillMaxWidth())
+            error?.let { Text(localizedObservationIssue(it),color = MaterialTheme.colorScheme.error) }
+        } },
+        confirmButton = { TextButton(onClick = userAction { if (selected != null && date != null) onSave(selected.symptomId,date,notes) },
+            enabled = !saving && selected != null && date != null && notes.trim().length <= 4000) { Text(stringResource(Res.string.symptom_save)) } },
+        dismissButton = { TextButton(onClick = userAction(onClose),enabled = !saving) { Text(stringResource(Res.string.cancel_action)) } })
+}

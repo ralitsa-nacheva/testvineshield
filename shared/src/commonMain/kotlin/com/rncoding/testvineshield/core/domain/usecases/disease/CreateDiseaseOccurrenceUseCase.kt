@@ -58,7 +58,7 @@ class CreateDiseaseOccurrenceUseCase(
                     updatedAt = now,
                     notes = normalizedNotes
                 )
-            ) ?: return Result.Error(DiseaseError.InvalidInput("The block or built-in disease is no longer available.", reason = DiseaseValidationReason.ScopeUnavailable))
+            ) ?: return Result.Error(DiseaseError.InvalidInput("The block or disease is no longer available in this workspace.", reason = DiseaseValidationReason.ScopeUnavailable))
             if (users.currentUserOrNull()?.userId != ownerId) Result.Error(AuthError.NoActiveSession)
             else Result.Success(id)
         } catch (error: CancellationException) {

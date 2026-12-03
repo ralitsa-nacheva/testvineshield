@@ -1,6 +1,6 @@
 package com.rncoding.testvineshield.core.data.backup
 
-/** Explicit schema-14 capture policy. Never derive SQL/table names from an imported archive. */
+/** Explicit schema-15 capture policy. Never derive SQL/table names from an imported archive. */
 internal data class BackupReference(val column: String, val table: String, val targetColumn: String)
 internal data class BackupTableSpec(
     val name: String, val columns: List<String>, val primaryKey: List<String>,
@@ -8,7 +8,7 @@ internal data class BackupTableSpec(
 )
 
 internal object BackupTablePolicy {
-    const val ROOM_VERSION = 14
+    const val ROOM_VERSION = 15
     val excluded = setOf("user", "security_settings")
     val tables = listOf(
         BackupTableSpec(
@@ -126,10 +126,10 @@ internal object BackupTablePolicy {
         BackupTableSpec(
             name = "occurrence_symptom_cross_ref",
             columns = listOf("occurrence_id", "symptom_id", "observed_at", "severity", "notes"),
-            primaryKey = listOf("occurrence_id", "symptom_id"),
+            primaryKey = listOf("occurrence_id", "symptom_id", "observed_at"),
             references = listOf(BackupReference("occurrence_id", "disease_occurrence", "occurrence_id"), BackupReference("symptom_id", "symptom", "symptom_id")),
             ownerBound = true,
-            selectSql = """SELECT t."occurrence_id", t."symptom_id", t."observed_at", t."severity", t."notes" FROM "occurrence_symptom_cross_ref" AS t WHERE t.occurrence_id IN (SELECT occurrence_id FROM disease_occurrence WHERE vineyard_id IN (SELECT vineyard_id FROM vineyard WHERE user_id = ?1)) ORDER BY t."occurrence_id", t."symptom_id" """
+            selectSql = """SELECT t."occurrence_id", t."symptom_id", t."observed_at", t."severity", t."notes" FROM "occurrence_symptom_cross_ref" AS t WHERE t.occurrence_id IN (SELECT occurrence_id FROM disease_occurrence WHERE vineyard_id IN (SELECT vineyard_id FROM vineyard WHERE user_id = ?1)) ORDER BY t."occurrence_id", t."symptom_id", t."observed_at" """
         ),
         BackupTableSpec(
             name = "spray_application",

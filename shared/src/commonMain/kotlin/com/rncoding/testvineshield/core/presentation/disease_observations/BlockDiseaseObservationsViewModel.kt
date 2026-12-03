@@ -1,5 +1,8 @@
 package com.rncoding.testvineshield.core.presentation.disease_observations
 
+import com.rncoding.testvineshield.core.domain.datamodels.*
+import com.rncoding.testvineshield.core.domain.repository.WorkspaceCatalogueRepository
+import com.rncoding.testvineshield.core.domain.usecases.disease.RecordCatalogueSymptomUseCase
 import com.rncoding.testvineshield.core.domain.datamodels.ObservedReferenceSymptom
 import com.rncoding.testvineshield.core.domain.datamodels.ReferenceSymptom
 import androidx.lifecycle.ViewModel
@@ -35,9 +38,10 @@ data class ObservationDialog(
     val observation: BlockDiseaseObservation,
     val kind: Kind,
     val activityToUnlink: LinkedObservationActivity? = null,
-    val symptomToChange: ObservedReferenceSymptom? = null
+    val symptomToChange: ObservedReferenceSymptom? = null,
+    val catalogueSymptom: RecordedCatalogueSymptom? = null
 ) {
-    enum class Kind { DETAILS, STATUS, REFERENCE_SYMPTOM, REMOVE_REFERENCE_SYMPTOM, LINK_ACTIVITY, UNLINK_ACTIVITY, DELETE }
+    enum class Kind { DETAILS, STATUS, REFERENCE_SYMPTOM, REMOVE_REFERENCE_SYMPTOM, LINK_ACTIVITY, UNLINK_ACTIVITY, DELETE, CATALOGUE_SYMPTOM, REMOVE_CATALOGUE_SYMPTOM }
 }
 
 data class DiseaseObservationsState(
@@ -51,14 +55,16 @@ data class DiseaseObservationsState(
     val saveError: ObservationIssue? = null,
     val lastSavedId: Long? = null,
     val dialog: ObservationDialog? = null,
-    val dialogError: ObservationIssue? = null
+    val dialogError: ObservationIssue? = null,
+    val catalogue: WorkspaceCatalogue? = null
 )
 
 private data class ObservationNotebookData(
     val observations: List<BlockDiseaseObservation>,
     val diseases: List<DiseaseDomainModel>,
     val completedActivities: List<CompletedBlockActivity>,
-    val activityLinks: Map<Long, List<LinkedObservationActivity>>
+    val activityLinks: Map<Long, List<LinkedObservationActivity>>,
+    val catalogue: WorkspaceCatalogue? = null
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -71,12 +77,15 @@ class BlockDiseaseObservationsViewModel(
     private val editDetails: EditDiseaseOccurrenceDetailsUseCase,
     private val recordReferenceSymptom: RecordReferenceSymptomUseCase,
     private val activityLink: ObservationActivityLinkUseCase,
-    private val deleteOccurrence: DeleteOwnedBlockOccurrenceUseCase
+    private val deleteOccurrence: DeleteOwnedBlockOccurrenceUseCase,
+    private val catalogueSymptom: RecordCatalogueSymptomUseCase? = null,
+    private val catalogueRepository: WorkspaceCatalogueRepository? = null
 ) : ViewModel() {
     private val _state = MutableStateFlow(DiseaseObservationsState())
     val state = _state.asStateFlow()
     private var loadJob: Job? = null
     private var saveJob: Job? = null
+    private var generation = 0L
 
     init { reload() }
 
@@ -85,14 +94,18 @@ class BlockDiseaseObservationsViewModel(
         _state.value = DiseaseObservationsState()
         loadJob = viewModelScope.launch {
             users.observeUser().flatMapLatest { user ->
+                generation++
+                saveJob?.cancel()
+                _state.value = DiseaseObservationsState()
                 if (user?.userId != key.ownerId) flowOf<ObservationNotebookData?>(null)
                 else combine(
                     repository.observeOwnedBlockOccurrences(key.ownerId, key.vineyardId, key.blockId),
-                    repository.observePredefinedDiseases(),
+                    repository.observeDiseaseCatalog(),
                     repository.observeCompletedActivitiesForLink(key.ownerId, key.vineyardId, key.blockId),
-                    repository.observeOwnedOccurrenceActivityLinks(key.ownerId, key.vineyardId, key.blockId)
-                ) { observations, diseases, activities, links ->
-                    ObservationNotebookData(observations, diseases, activities, links.groupBy { it.occurrenceId })
+                    repository.observeOwnedOccurrenceActivityLinks(key.ownerId, key.vineyardId, key.blockId),
+                    catalogueRepository?.observeCatalogue() ?: flowOf<WorkspaceCatalogue?>(null)
+                ) { observations, diseases, activities, links, catalogue ->
+                    ObservationNotebookData(observations, diseases, activities, links.groupBy { it.occurrenceId },catalogue)
                 }
             }.buffer(0).catch { error ->
                 if (error is CancellationException) throw error
@@ -107,7 +120,7 @@ class BlockDiseaseObservationsViewModel(
                         it.copy(
                             loading = false, loadError = null, observations = data.observations,
                             diseases = data.diseases, completedActivities = data.completedActivities,
-                            activityLinks = data.activityLinks
+                            activityLinks = data.activityLinks,catalogue = data.catalogue
                         )
                     }
                 }
@@ -120,6 +133,26 @@ class BlockDiseaseObservationsViewModel(
         if (current.saving || current.loadError != null || current.dialog != null) return
         val observation = current.observations.firstOrNull { it.id == observationId } ?: return
         _state.update { it.copy(dialog = ObservationDialog(observation, kind, symptomToChange = symptom), dialogError = null) }
+    }
+
+    fun openCatalogueDialog(observation: BlockDiseaseObservation,existing: RecordedCatalogueSymptom? = null,remove: Boolean = false) {
+        val current = _state.value
+        if (current.saving || current.loadError != null || current.dialog != null || observation.isPredefined) return
+        _state.update { it.copy(dialog = ObservationDialog(observation,
+            if (remove) ObservationDialog.Kind.REMOVE_CATALOGUE_SYMPTOM else ObservationDialog.Kind.CATALOGUE_SYMPTOM,
+            catalogueSymptom = existing),dialogError = null) }
+    }
+    fun saveCatalogueSymptom(symptomId: Long,date: LocalDate,notes: String) {
+        val original = _state.value.dialog?.catalogueSymptom
+        saveDialog(ObservationDialog.Kind.CATALOGUE_SYMPTOM) { parent ->
+            checkNotNull(catalogueSymptom)(key.ownerId,key.vineyardId,key.blockId,parent,symptomId,original,date,notes)
+        }
+    }
+    fun removeCatalogueSymptom() {
+        val original = _state.value.dialog?.catalogueSymptom ?: return
+        saveDialog(ObservationDialog.Kind.REMOVE_CATALOGUE_SYMPTOM) { parent ->
+            checkNotNull(catalogueSymptom).remove(key.ownerId,key.vineyardId,key.blockId,parent,original)
+        }
     }
 
     fun closeDialog() {
@@ -192,10 +225,13 @@ class BlockDiseaseObservationsViewModel(
         val dialog = current.dialog ?: return
         if (current.saving || current.loadError != null || dialog.kind != kind) return
         _state.update { it.copy(saving = true, dialogError = null) }
+        val ticket = generation
+        val expectedUser = users.currentUserOrNull()
         saveJob = viewModelScope.launch {
             try {
                 val result = write(dialog.observation)
                 currentCoroutineContext().ensureActive()
+                if (ticket != generation || users.currentUserOrNull() !== expectedUser) return@launch
                 when (result) {
                     is Result.Success -> _state.update { it.copy(dialog = null) }
                     is Result.Error -> _state.update { it.copy(dialogError = ObservationIssue.Failure(result.error)) }
@@ -203,9 +239,9 @@ class BlockDiseaseObservationsViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                _state.update { it.copy(dialogError = ObservationIssue.Failure(UnexpectedError(error))) }
+                if (ticket == generation) _state.update { it.copy(dialogError = ObservationIssue.Failure(UnexpectedError(error))) }
             } finally {
-                _state.update { it.copy(saving = false) }
+                if (ticket == generation) _state.update { it.copy(saving = false) }
             }
         }
     }
@@ -216,10 +252,13 @@ class BlockDiseaseObservationsViewModel(
             current.diseases.none { it.diseaseId == diseaseId }
         ) return
         _state.update { it.copy(saving = true, saveError = null) }
+        val ticket = generation
+        val expectedUser = users.currentUserOrNull()
         saveJob = viewModelScope.launch {
             try {
                 val result = create(key.ownerId, key.vineyardId, key.blockId, diseaseId, date, severity, notes)
                 currentCoroutineContext().ensureActive()
+                if (ticket != generation || users.currentUserOrNull() !== expectedUser) return@launch
                 when (result) {
                     is Result.Success -> _state.update { it.copy(lastSavedId = result.data) }
                     is Result.Error -> _state.update { it.copy(saveError = ObservationIssue.Failure(result.error)) }
@@ -227,9 +266,9 @@ class BlockDiseaseObservationsViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                _state.update { it.copy(saveError = ObservationIssue.Failure(UnexpectedError(error))) }
+                if (ticket == generation) _state.update { it.copy(saveError = ObservationIssue.Failure(UnexpectedError(error))) }
             } finally {
-                _state.update { it.copy(saving = false) }
+                if (ticket == generation) _state.update { it.copy(saving = false) }
             }
         }
     }

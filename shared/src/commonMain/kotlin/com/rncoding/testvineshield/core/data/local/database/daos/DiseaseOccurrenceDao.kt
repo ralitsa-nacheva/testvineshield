@@ -43,7 +43,9 @@ data class OwnedBlockDiseaseObservationRow(
     val notes: String?,
     @ColumnInfo(name = "cured_at") val curedAt: LocalDate?,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
-    @ColumnInfo(name = "disease_code") val diseaseCode: String?
+    @ColumnInfo(name = "disease_code") val diseaseCode: String?,
+    @ColumnInfo(name = "disease_id") val diseaseId: Long = 0,
+    @ColumnInfo(name = "is_predefined") val isPredefined: Boolean = true
 )
 
 data class OwnedObservationSymptomRow(
@@ -58,13 +60,14 @@ data class OwnedObservationSymptomRow(
 interface DiseaseOccurrenceDao {
     @Query("""
         SELECT o.occurrence_id, d.name AS disease_name, o.observed_at, o.severity, o.status, o.notes,
-               o.cured_at, o.updated_at, d.code AS disease_code
+               o.cured_at, o.updated_at, d.code AS disease_code, d.disease_id, d.is_predefined
         FROM disease_occurrence o
         JOIN block b ON b.block_id = o.block_id AND b.vineyard_id = o.vineyard_id
         JOIN vineyard v ON v.vineyard_id = b.vineyard_id
         JOIN disease d ON d.disease_id = o.disease_id
         WHERE v.user_id = :ownerId AND v.vineyard_id = :vineyardId
-          AND b.block_id = :blockId AND d.is_predefined = 1
+          AND b.block_id = :blockId AND (d.is_predefined = 1 OR d.workspace_id IN
+              (SELECT workspace_id FROM workspace WHERE owner_user_id = :ownerId))
         ORDER BY o.observed_at DESC, o.occurrence_id DESC
     """)
     fun observeOwnedBlockOccurrences(
@@ -99,6 +102,12 @@ interface DiseaseOccurrenceDao {
     @Query("SELECT EXISTS(SELECT 1 FROM disease WHERE disease_id = :diseaseId AND is_predefined = 1)")
     suspend fun isPredefinedObservationDisease(diseaseId: Long): Boolean
 
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM disease WHERE disease_id = :diseaseId AND
+        (is_predefined = 1 OR workspace_id IN (SELECT workspace_id FROM workspace WHERE owner_user_id = :ownerId)))
+    """)
+    suspend fun isAvailableObservationDisease(ownerId: Long,diseaseId: Long): Boolean
+
     @Insert
     suspend fun insertOccurrence(occurrence: DiseaseOccurrenceEntity): Long
 
@@ -106,7 +115,7 @@ interface DiseaseOccurrenceDao {
     suspend fun insertOwnedBlockOccurrence(ownerId: Long, occurrence: DiseaseOccurrenceEntity): Long? {
         val blockId = occurrence.blockId ?: return null
         if (!ownsObservationBlock(ownerId, occurrence.vineyardId, blockId)) return null
-        if (!isPredefinedObservationDisease(occurrence.diseaseId)) return null
+        if (!isAvailableObservationDisease(ownerId,occurrence.diseaseId)) return null
         return insertOccurrence(occurrence)
     }
 
@@ -117,12 +126,15 @@ interface DiseaseOccurrenceDao {
           AND vineyard_id = :vineyardId AND block_id = :blockId
           AND updated_at = :expectedUpdatedAt AND status != :status
           AND (:curedAt IS NULL OR :curedAt >= observed_at)
+          AND (:curedAt IS NULL OR NOT EXISTS(SELECT 1 FROM occurrence_symptom_cross_ref sighting
+              WHERE sighting.occurrence_id = disease_occurrence.occurrence_id AND sighting.observed_at > :curedAt))
           AND EXISTS (
               SELECT 1 FROM block b JOIN vineyard v ON v.vineyard_id = b.vineyard_id
               WHERE v.user_id = :ownerId AND v.vineyard_id = :vineyardId AND b.block_id = :blockId
           )
           AND EXISTS (
-              SELECT 1 FROM disease d WHERE d.disease_id = disease_occurrence.disease_id AND d.is_predefined = 1
+              SELECT 1 FROM disease d WHERE d.disease_id = disease_occurrence.disease_id AND (d.is_predefined = 1 OR d.workspace_id IN
+              (SELECT workspace_id FROM workspace WHERE owner_user_id = :ownerId))
           )
     """)
     suspend fun updateOwnedBlockOccurrenceStatus(
@@ -149,7 +161,8 @@ interface DiseaseOccurrenceDao {
               WHERE v.user_id = :ownerId AND v.vineyard_id = :vineyardId AND b.block_id = :blockId
           )
           AND EXISTS (
-              SELECT 1 FROM disease d WHERE d.disease_id = disease_occurrence.disease_id AND d.is_predefined = 1
+              SELECT 1 FROM disease d WHERE d.disease_id = disease_occurrence.disease_id AND (d.is_predefined = 1 OR d.workspace_id IN
+              (SELECT workspace_id FROM workspace WHERE owner_user_id = :ownerId))
           )
     """)
     suspend fun updateOwnedBlockOccurrenceDetails(
@@ -176,7 +189,7 @@ interface DiseaseOccurrenceDao {
               AND (o.cured_at IS NULL OR :observedOn <= o.cured_at)
               AND NOT EXISTS (
                   SELECT 1 FROM occurrence_symptom_cross_ref link JOIN symptom s ON s.symptom_id = link.symptom_id
-                  WHERE link.occurrence_id = o.occurrence_id AND s.code = :symptomCode
+                  WHERE link.occurrence_id = o.occurrence_id AND s.code = :symptomCode AND link.observed_at = :observedOn
               )
         )
     """)
@@ -240,7 +253,8 @@ interface DiseaseOccurrenceDao {
         JOIN vineyard v ON v.vineyard_id = b.vineyard_id
         JOIN disease d ON d.disease_id = o.disease_id
         WHERE v.user_id = :ownerId AND v.vineyard_id = :vineyardId AND b.block_id = :blockId
-          AND d.is_predefined = 1
+          AND (d.is_predefined = 1 OR d.workspace_id IN
+              (SELECT workspace_id FROM workspace WHERE owner_user_id = :ownerId))
         ORDER BY x.applied_at DESC, a.activity_id DESC
     """)
     fun observeOwnedOccurrenceActivityLinks(
@@ -257,7 +271,8 @@ interface DiseaseOccurrenceDao {
                            AND a.block_id = b.block_id AND a.vineyard_id = v.vineyard_id
             WHERE o.occurrence_id = :occurrenceId AND o.updated_at = :expectedUpdatedAt
               AND v.user_id = :ownerId AND v.vineyard_id = :vineyardId AND b.block_id = :blockId
-              AND d.is_predefined = 1
+              AND (d.is_predefined = 1 OR d.workspace_id IN
+              (SELECT workspace_id FROM workspace WHERE owner_user_id = :ownerId))
               AND a.status = 'completed' AND a.completed_at = :completedOn
         )
     """)
@@ -293,7 +308,8 @@ interface DiseaseOccurrenceDao {
               JOIN disease d ON d.disease_id = o.disease_id
               JOIN activity a ON a.activity_id = :activityId AND a.vineyard_id = v.vineyard_id
               WHERE o.occurrence_id = :occurrenceId AND v.user_id = :ownerId
-                AND v.vineyard_id = :vineyardId AND b.block_id = :blockId AND d.is_predefined = 1
+                AND v.vineyard_id = :vineyardId AND b.block_id = :blockId AND (d.is_predefined = 1 OR d.workspace_id IN
+              (SELECT workspace_id FROM workspace WHERE owner_user_id = :ownerId))
           )
     """)
     suspend fun unlinkOwnedOccurrenceActivity(
@@ -305,6 +321,8 @@ interface DiseaseOccurrenceDao {
         SET observed_at = :observedOn, notes = :notes
         WHERE occurrence_id = :occurrenceId AND symptom_id = :symptomId
           AND observed_at = :previousDate AND notes = :previousNotes
+          AND (:observedOn = :previousDate OR NOT EXISTS(SELECT 1 FROM occurrence_symptom_cross_ref target
+              WHERE target.occurrence_id = :occurrenceId AND target.symptom_id = :symptomId AND target.observed_at = :observedOn))
           AND EXISTS (
               SELECT 1 FROM disease_occurrence o
               JOIN block b ON b.block_id = o.block_id AND b.vineyard_id = o.vineyard_id
@@ -372,7 +390,8 @@ interface DiseaseOccurrenceDao {
               WHERE v.user_id = :ownerId AND v.vineyard_id = :vineyardId AND b.block_id = :blockId
           )
           AND EXISTS (
-              SELECT 1 FROM disease d WHERE d.disease_id = disease_occurrence.disease_id AND d.is_predefined = 1
+              SELECT 1 FROM disease d WHERE d.disease_id = disease_occurrence.disease_id AND (d.is_predefined = 1 OR d.workspace_id IN
+              (SELECT workspace_id FROM workspace WHERE owner_user_id = :ownerId))
           )
     """)
     suspend fun deleteOwnedBlockOccurrence(
@@ -502,4 +521,52 @@ interface DiseaseOccurrenceDao {
         diseaseId: Long
     ): DiseaseOccurrenceEntity?
 
+
+    @Query("""
+        SELECT o.occurrence_id AS occurrenceId, s.symptom_id AS symptomId, s.name,
+               x.observed_at AS observedOn, x.notes
+        FROM occurrence_symptom_cross_ref x
+        JOIN disease_occurrence o ON o.occurrence_id = x.occurrence_id
+        JOIN disease d ON d.disease_id = o.disease_id
+        JOIN block b ON b.block_id = o.block_id AND b.vineyard_id = o.vineyard_id
+        JOIN vineyard v ON v.vineyard_id = b.vineyard_id
+        JOIN workspace w ON w.owner_user_id = v.user_id AND w.workspace_id = d.workspace_id
+        JOIN symptom s ON s.symptom_id = x.symptom_id
+        WHERE v.user_id = :ownerId AND v.vineyard_id = :vineyardId AND b.block_id = :blockId
+          AND d.is_predefined = 0 AND (s.is_predefined = 1 OR s.workspace_id = w.workspace_id)
+        ORDER BY x.observed_at DESC, s.symptom_id
+    """)
+    fun observeOwnedCatalogueSymptoms(ownerId: Long,vineyardId: Long,blockId: Long):
+        Flow<List<com.rncoding.testvineshield.core.domain.datamodels.RecordedCatalogueSymptom>>
+
+    @Query("""
+        SELECT o.* FROM disease_occurrence o
+        JOIN block b ON b.block_id = o.block_id AND b.vineyard_id = o.vineyard_id
+        JOIN vineyard v ON v.vineyard_id = b.vineyard_id
+        JOIN disease d ON d.disease_id = o.disease_id
+        JOIN workspace w ON w.workspace_id = d.workspace_id AND w.owner_user_id = v.user_id
+        WHERE o.occurrence_id = :occurrenceId AND o.vineyard_id = :vineyardId AND o.block_id = :blockId
+          AND v.user_id = :ownerId AND d.is_predefined = 0
+    """)
+    suspend fun ownedCustomOccurrence(ownerId: Long,vineyardId: Long,blockId: Long,occurrenceId: Long): DiseaseOccurrenceEntity?
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM symptom s JOIN workspace w ON w.owner_user_id = :ownerId
+          WHERE s.symptom_id = :symptomId AND (s.is_predefined = 1 OR s.workspace_id = w.workspace_id)
+          AND EXISTS(SELECT 1 FROM disease_symptom_cross_ref link
+              WHERE link.disease_id = :diseaseId AND link.symptom_id = s.symptom_id))
+    """)
+    suspend fun availableCustomSymptom(ownerId: Long,diseaseId: Long,symptomId: Long): Boolean
+
+    @Query("SELECT * FROM occurrence_symptom_cross_ref WHERE occurrence_id = :occurrenceId AND symptom_id = :symptomId AND observed_at = :date")
+    suspend fun recordedSymptom(occurrenceId: Long,symptomId: Long,date: LocalDate): OccurrenceSymptomCrossRef?
+
+    @Query("""
+        UPDATE occurrence_symptom_cross_ref SET observed_at = :date,notes = :notes
+        WHERE occurrence_id = :occurrenceId AND symptom_id = :symptomId AND observed_at = :oldDate AND notes = :oldNotes
+    """)
+    suspend fun updateRecordedSymptom(occurrenceId: Long,symptomId: Long,oldDate: LocalDate,oldNotes: String,date: LocalDate,notes: String): Int
+
+    @Query("DELETE FROM occurrence_symptom_cross_ref WHERE occurrence_id = :occurrenceId AND symptom_id = :symptomId AND observed_at = :date AND notes = :notes")
+    suspend fun removeRecordedSymptom(occurrenceId: Long,symptomId: Long,date: LocalDate,notes: String): Int
 }

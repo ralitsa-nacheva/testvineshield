@@ -335,8 +335,8 @@
   <string name="observation_delete_warning">Това изтрива окончателно наблюдението, симптомите му и връзките с дейности. Дейностите остават в дневника.</string>
   <string name="deleting_action">Изтриване…</string>
   <string name="observation_delete">Изтрий наблюдението</string>
-  <string name="observation_no_diseases">Няма налични вградени болести.</string>
-  <string name="observation_empty">Няма наблюдения за вградените болести в този парцел.</string>
+  <string name="observation_no_diseases">Няма достъпни болести.</string>
+  <string name="observation_empty">Няма наблюдения на болести в този блок.</string>
   <string name="observation_filters">Филтриране на наблюденията</string>
   <string name="disease_label">Болест</string>
   <string name="all_diseases">Всички болести</string>
@@ -763,7 +763,7 @@
     <string name="disease_error_reservedcode">Този код на болест е запазен за вградения каталог.</string>
     <string name="disease_error_newidentity">Новата болест не трябва да има съществуващ идентификатор.</string>
     <string name="disease_error_scope">Изберете налични блок и болест.</string>
-    <string name="disease_error_scopeunavailable">Блокът или вградената болест вече не е наличен.</string>
+    <string name="disease_error_scopeunavailable">Блокът или болестта вече не са налични в това работно пространство.</string>
     <string name="disease_error_observationafterresolution">Датата на наблюдението не може да е след датата на приключването му.</string>
     <string name="disease_error_observationchanged">Наблюдението е променено или вече не е налично. Затворете го и го отворете отново преди повторен опит.</string>
     <string name="disease_error_deletechanged">Наблюдението е променено или вече не е налично. Затворете го и го отворете отново.</string>
@@ -926,4 +926,12 @@
     <string name="catalogue_legacy_assign">Преглед на присвояването на собственост</string>
     <string name="catalogue_legacy_multiple">Присвояването не е достъпно при множество профили или запазени работни пространства. Необходим е администраторски преглед; няма автоматично прехвърляне на записи.</string>
     <string name="catalogue_legacy_confirmation">Да се присвоят ли всички стари записи в каталога без собственик на това работно пространство? Потвърдете само ако носите отговорност за тази локална база данни. Съдържанието и историческите връзки се запазват; първоначалният автор остава неизвестен. Броят на профилите и работните пространства ще се провери отново преди запазване.</string>
+    <string name="p03_record_sighting">Запис на наблюдаван симптом</string>
+    <string name="p03_edit_sighting">Редактиране на това наблюдение</string>
+    <string name="p03_remove_sighting">Премахване на това наблюдение</string>
+    <string name="p03_remove_confirmation">Да се премахне ли само това наблюдение на симптом? Определението в каталога и другите дати ще останат.</string>
+    <string name="p03_symptom_choice">Свързан симптом</string>
+    <string name="p03_link_first">Няма налични свързани симптоми. Първо добавете симптом и го свържете с тази болест в Моят каталог.</string>
+    <string name="p03_repeated_help">Записвайте симптома на всяка дата, на която е наблюдаван. Един симптом може да се появява на няколко дати; на същата дата редактирайте съществуващото наблюдение. Датите са календарни според местното време на лозето.</string>
+    <string name="p03_custom_notice">Запис за персонална болест · не предполага проверен модел за риск</string>
 </resources>

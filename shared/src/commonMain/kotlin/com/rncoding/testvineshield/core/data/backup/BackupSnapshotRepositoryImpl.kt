@@ -92,7 +92,7 @@ class BackupSnapshotRepositoryImpl internal constructor(
                     }
                     BackupTable(spec.name, spec.columns, tableRows)
                 }
-                OwnedBackupSnapshot(payloadVersion = 2, sourceRoomVersion = version.toInt(), sourceOwnerId = ownerId,
+                OwnedBackupSnapshot(payloadVersion = 3, sourceRoomVersion = version.toInt(), sourceOwnerId = ownerId,
                     capturedAtMillis = capturedAtMillis, tables = tables)
             }
         }

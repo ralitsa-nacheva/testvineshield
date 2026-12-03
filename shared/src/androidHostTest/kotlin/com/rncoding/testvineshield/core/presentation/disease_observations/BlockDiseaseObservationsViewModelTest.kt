@@ -37,10 +37,11 @@ class BlockDiseaseObservationsViewModelTest {
     @Before fun before() {
         dispatcher = StandardTestDispatcher(); Dispatchers.setMain(dispatcher); store = ViewModelStore()
         every { users.observeUser() } returns currentUser
+        every { users.currentUserOrNull() } answers { currentUser.value }
         every { repository.observeOwnedBlockOccurrences(1, 10, 20) } returns flowOf(listOf(observation))
         val disease = mockk<DiseaseDomainModel>()
         every { disease.diseaseId } returns 3L
-        every { repository.observePredefinedDiseases() } returns flowOf(listOf(disease))
+        every { repository.observeDiseaseCatalog() } returns flowOf(listOf(disease))
         every { repository.observeCompletedActivitiesForLink(1, 10, 20) } returns flowOf(emptyList())
         every { repository.observeOwnedOccurrenceActivityLinks(1, 10, 20) } returns flowOf(emptyList())
     }
@@ -91,5 +92,34 @@ class BlockDiseaseObservationsViewModelTest {
         currentUser.value = null; advanceUntilIdle()
         assertTrue(cleaned); assertEquals(ObservationIssue.SessionUnavailable, v.state.value.loadError)
         assertNull(v.state.value.saveError); assertNull(v.state.value.lastSavedId); assertFalse(v.state.value.saving)
+    }
+
+    @Test fun customSymptomDialogUsesScopedCatalogueAndClosesOnSuccess() = runTest {
+        val catalogue = mockk<com.rncoding.testvineshield.core.domain.repository.WorkspaceCatalogueRepository>()
+        val recorder = mockk<com.rncoding.testvineshield.core.domain.usecases.disease.RecordCatalogueSymptomUseCase>()
+        val custom = observation.copy(diseaseId = 3,isPredefined = false)
+        every { repository.observeOwnedBlockOccurrences(1,10,20) } returns flowOf(listOf(custom))
+        every { catalogue.observeCatalogue() } returns flowOf(com.rncoding.testvineshield.core.domain.datamodels.WorkspaceCatalogue(
+            emptyList(),emptyList(),emptyList(),com.rncoding.testvineshield.core.domain.datamodels.LegacyCatalogueSummary(0,0,1)))
+        coEvery { recorder(1,10,20,custom,7,null,date,"note") } returns Result.Success(Unit)
+        val v = BlockDiseaseObservationsViewModel(DiseaseObservationsKey(1,10,20),users,repository,create,status,details,symptom,links,delete,recorder,catalogue).also { store.put("custom",it) }
+        advanceUntilIdle(); v.openCatalogueDialog(custom); v.saveCatalogueSymptom(7,date,"note"); advanceUntilIdle()
+        coVerify(exactly = 1) { recorder(1,10,20,custom,7,null,date,"note") }
+        assertNull(v.state.value.dialog); assertNull(v.state.value.dialogError); assertFalse(v.state.value.saving)
+    }
+    @Test fun logoutClearsCustomSymptomDialogAndCancelsPendingResult() = runTest {
+        val catalogue = mockk<com.rncoding.testvineshield.core.domain.repository.WorkspaceCatalogueRepository>()
+        val recorder = mockk<com.rncoding.testvineshield.core.domain.usecases.disease.RecordCatalogueSymptomUseCase>()
+        val custom = observation.copy(diseaseId = 3,isPredefined = false)
+        val gate = CompletableDeferred<Unit>()
+        every { repository.observeOwnedBlockOccurrences(1,10,20) } returns flowOf(listOf(custom))
+        every { catalogue.observeCatalogue() } returns flowOf(com.rncoding.testvineshield.core.domain.datamodels.WorkspaceCatalogue(
+            emptyList(),emptyList(),emptyList(),com.rncoding.testvineshield.core.domain.datamodels.LegacyCatalogueSummary(0,0,1)))
+        coEvery { recorder(any(),any(),any(),any(),any(),any(),any(),any()) } coAnswers { gate.await(); Result.Success(Unit) }
+        val v = BlockDiseaseObservationsViewModel(DiseaseObservationsKey(1,10,20),users,repository,create,status,details,symptom,links,delete,recorder,catalogue).also { store.put("custom",it) }
+        advanceUntilIdle(); v.openCatalogueDialog(custom); v.saveCatalogueSymptom(7,date,"note"); runCurrent()
+        currentUser.value = null; runCurrent(); gate.complete(Unit); advanceUntilIdle()
+        assertNull(v.state.value.dialog); assertTrue(v.state.value.observations.isEmpty())
+        assertEquals(ObservationIssue.SessionUnavailable,v.state.value.loadError)
     }
 }

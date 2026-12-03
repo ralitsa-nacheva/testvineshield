@@ -89,7 +89,7 @@ class WorkspaceCatalogueMigrationTest {
             }
         }
         val failing = Room.databaseBuilder<VineshieldDatabase>(context,name)
-            .addMigrations(broken, MIGRATION_13_14).setDriver(BundledSQLiteDriver()).build()
+            .addMigrations(broken, MIGRATION_13_14, MIGRATION_14_15).setDriver(BundledSQLiteDriver()).build()
         try {
             assertFailsWith<Exception> { failing.workspaceCatalogueDao().workspaceForOwner(1) }
             failing.close()
@@ -114,8 +114,67 @@ class WorkspaceCatalogueMigrationTest {
             database.close()
             raw(name) { connection ->
                 assertEquals(before,rows(connection,fields))
-                connection.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(14L,it.getLong(0)) }
+                connection.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(15L,it.getLong(0)) }
             }
         } finally { database.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun v14UpgradePreservesOriginalSightingAndAllowsRepeatAfterReopen(): Unit = runBlocking {
+        val name = "p03-repeat-${UUID.randomUUID()}.db"
+        seed(name)
+        raw(name) { connection ->
+            MIGRATION_12_13.migrate(connection); MIGRATION_13_14.migrate(connection)
+            connection.execSQL("INSERT INTO disease_occurrence(occurrence_id,disease_id,vineyard_id,block_id,observed_at,severity,status,created_at,updated_at) VALUES(800,700,10,20,'2026-01-01',20,'active',100,100)")
+            connection.execSQL("INSERT INTO occurrence_symptom_cross_ref VALUES(800,701,'2026-01-02','legacy severity','old note')")
+            connection.execSQL("PRAGMA user_version=14")
+        }
+        val fields = raw(name) { columns(it) }
+        val before = raw(name) { rows(it,fields) }
+        val database = buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,name))
+        try {
+            assertNotNull(database.workspaceCatalogueDao().workspaceForOwner(1))
+            database.close()
+            raw(name) { connection ->
+                assertEquals(before,rows(connection,fields))
+                connection.execSQL("INSERT INTO occurrence_symptom_cross_ref VALUES(800,701,'2026-01-03','','second note')")
+                connection.prepare("PRAGMA foreign_key_check").use { assertFalse(it.step()) }
+            }
+            val reopened = buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,name))
+            try {
+                assertEquals(2,reopened.diseaseOccurrenceDao().getRiskSymptomsForOccurrence(800).size)
+            } finally { reopened.close() }
+        } finally { database.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun v14RepeatMigrationFailureRestoresOriginalPrimaryKeyAndRows(): Unit = runBlocking {
+        val name = "p03-rollback-${UUID.randomUUID()}.db"
+        seed(name)
+        raw(name) { connection ->
+            MIGRATION_12_13.migrate(connection); MIGRATION_13_14.migrate(connection)
+            connection.execSQL("INSERT INTO disease_occurrence(occurrence_id,disease_id,vineyard_id,block_id,observed_at,severity,status,created_at,updated_at) VALUES(800,700,10,20,'2026-01-01',20,'active',100,100)")
+            connection.execSQL("INSERT INTO occurrence_symptom_cross_ref VALUES(800,701,'2026-01-02','','original')")
+            connection.execSQL("PRAGMA user_version=14")
+        }
+        val fields = raw(name) { columns(it) }
+        val before = raw(name) { rows(it,fields) }
+        val broken = object : Migration(14,15) {
+            override fun migrate(connection: SQLiteConnection) { MIGRATION_14_15.migrate(connection); error("Injected repeat migration failure") }
+        }
+        val failing = Room.databaseBuilder<VineshieldDatabase>(context,name).addMigrations(broken).setDriver(BundledSQLiteDriver()).build()
+        try {
+            assertFailsWith<Exception> { failing.workspaceCatalogueDao().workspaceForOwner(1) }
+            failing.close()
+            raw(name) { connection ->
+                assertEquals(before,rows(connection,fields))
+                connection.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(14L,it.getLong(0)) }
+                connection.prepare("PRAGMA table_info(occurrence_symptom_cross_ref)").use { statement ->
+                    var keys = 0
+                    while (statement.step()) if (statement.getLong(5) > 0) keys++
+                    assertEquals(2,keys)
+                }
+            }
+            val retry = buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,name))
+            try { assertNotNull(retry.workspaceCatalogueDao().workspaceForOwner(1)) } finally { retry.close() }
+        } finally { failing.close(); context.deleteDatabase(name) }
     }
 }

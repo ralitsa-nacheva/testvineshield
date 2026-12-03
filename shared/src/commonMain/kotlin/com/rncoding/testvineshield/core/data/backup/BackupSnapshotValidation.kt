@@ -16,7 +16,8 @@ internal object BackupSnapshotValidation {
         fun valid(condition: Boolean) = snapshotCheck(condition, BackupSnapshotFailure.InvalidGraph)
         val sourceSpecs = when {
             snapshot.payloadVersion == 1 && snapshot.sourceRoomVersion == 12 -> LegacyBackupTablePolicyV1.tables
-            snapshot.payloadVersion == 2 && snapshot.sourceRoomVersion in 13..14 -> BackupTablePolicy.tables
+            snapshot.payloadVersion == 2 && snapshot.sourceRoomVersion in 13..14 -> LegacyBackupTablePolicyV2.tables
+            snapshot.payloadVersion == 3 && snapshot.sourceRoomVersion == 15 -> BackupTablePolicy.tables
             else -> { valid(false); emptyList() }
         }
         valid(snapshot.sourceOwnerId > 0)
@@ -57,7 +58,7 @@ internal object BackupSnapshotValidation {
         fun tableRows(name: String) = tables.getValue(name).let { table ->
             table.rows.map { row -> table.columns.zip(row).toMap() }
         }
-        if (snapshot.payloadVersion == 2) {
+        if (snapshot.payloadVersion >= 2) {
             val workspaces = tableRows("workspace")
             valid(workspaces.size == 1 && workspaces.all { it["owner_user_id"] == BackupValue.Integer(snapshot.sourceOwnerId) })
             val scopes = workspaces.map { it.getValue("workspace_id") }.toSet()

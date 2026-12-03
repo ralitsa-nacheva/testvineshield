@@ -335,8 +335,8 @@
   <string name="observation_delete_warning">This permanently removes the observation, its symptoms, and its activity links. The activities stay in the activity notebook.</string>
   <string name="deleting_action">Deleting…</string>
   <string name="observation_delete">Delete observation</string>
-  <string name="observation_no_diseases">No built-in diseases are available.</string>
-  <string name="observation_empty">No observations for built-in diseases in this block.</string>
+  <string name="observation_no_diseases">No accessible diseases are available.</string>
+  <string name="observation_empty">No disease observations in this block.</string>
   <string name="observation_filters">Filter observations</string>
   <string name="disease_label">Disease</string>
   <string name="all_diseases">All diseases</string>
@@ -763,7 +763,7 @@
     <string name="disease_error_reservedcode">This disease code is reserved for the predefined catalogue.</string>
     <string name="disease_error_newidentity">A new disease must not have an existing ID.</string>
     <string name="disease_error_scope">Choose an available block and disease.</string>
-    <string name="disease_error_scopeunavailable">The block or built-in disease is no longer available.</string>
+    <string name="disease_error_scopeunavailable">The block or disease is no longer available in this workspace.</string>
     <string name="disease_error_observationafterresolution">The observation date cannot be after its resolution date.</string>
     <string name="disease_error_observationchanged">This observation changed or is no longer available. Close and reopen it before retrying.</string>
     <string name="disease_error_deletechanged">The observation changed or is no longer available. Close and reopen it.</string>
@@ -926,4 +926,12 @@
     <string name="catalogue_legacy_assign">Review ownership assignment</string>
     <string name="catalogue_legacy_multiple">Assignment is unavailable when multiple accounts or retained workspaces exist. An administrator review is required; no entry will be transferred automatically.</string>
     <string name="catalogue_legacy_confirmation">Assign all unowned older catalogue entries to this workspace? Confirm only if you are responsible for this local database. Their contents and historical links are preserved; their original creator remains unknown. The account and workspace counts will be rechecked before saving.</string>
+    <string name="p03_record_sighting">Record symptom sighting</string>
+    <string name="p03_edit_sighting">Edit this sighting</string>
+    <string name="p03_remove_sighting">Remove this sighting</string>
+    <string name="p03_remove_confirmation">Remove only this symptom sighting? The catalogue definition and other dates will remain.</string>
+    <string name="p03_symptom_choice">Linked symptom</string>
+    <string name="p03_link_first">No linked symptoms are available. Add a symptom and link it to this disease in My catalogue first.</string>
+    <string name="p03_repeated_help">Record a symptom on each observed date. The same symptom may appear on several dates; on the same date, edit the existing sighting. Dates are vineyard-local calendar dates.</string>
+    <string name="p03_custom_notice">Custom disease record · no verified risk model is implied</string>
 </resources>

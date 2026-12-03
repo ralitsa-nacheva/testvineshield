@@ -41,4 +41,16 @@ class WorkspaceBackupCompatibilityTest {
         val bytes = BackupPayloadCodec.encode(snapshot)
         try { assertEquals(snapshot,BackupPayloadCodec.decode(bytes)) } finally { bytes.fill(0) }
     }
+
+    @Test fun schema15PayloadThreeRoundTripsAndKeepsOlderPairsExplicit() {
+        val snapshot = current().copy(payloadVersion = 3,sourceRoomVersion = 15)
+        val bytes = BackupPayloadCodec.encode(snapshot)
+        try { assertEquals(snapshot,BackupPayloadCodec.decode(bytes)) } finally { bytes.fill(0) }
+        assertFailsWith<BackupSnapshotException> { BackupSnapshotValidation.validate(snapshot.copy(payloadVersion = 2)) }
+        assertFailsWith<BackupSnapshotException> { BackupSnapshotValidation.validate(snapshot.copy(sourceRoomVersion = 14)) }
+    }
+    @Test fun onlyNewContractUsesTheDateAsPartOfSightingIdentity() {
+        assertEquals(listOf("occurrence_id","symptom_id"),LegacyBackupTablePolicyV2.tables.single { it.name == "occurrence_symptom_cross_ref" }.primaryKey)
+        assertEquals(listOf("occurrence_id","symptom_id","observed_at"),BackupTablePolicy.tables.single { it.name == "occurrence_symptom_cross_ref" }.primaryKey)
+    }
 }

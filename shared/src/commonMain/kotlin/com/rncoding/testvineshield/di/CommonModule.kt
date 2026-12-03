@@ -1054,6 +1054,11 @@ val commonModule =
         viewModel {
             com.rncoding.testvineshield.core.presentation.disease_catalogue.DiseaseCatalogueViewModel(get())
         }
+        single<com.rncoding.testvineshield.core.domain.repository.CatalogueSymptomRepository> {
+            com.rncoding.testvineshield.core.data.repository.CatalogueSymptomRepositoryImpl(
+                get(),get<com.rncoding.testvineshield.core.domain.auth.AuthenticatedUserProvider>())
+        }
+        factory { com.rncoding.testvineshield.core.domain.usecases.disease.RecordCatalogueSymptomUseCase(get(),get(),get(),get()) }
         factory {
             com.rncoding.testvineshield.core.domain.usecases.disease.CreateDiseaseOccurrenceUseCase(get(), get(), get(), get())
         }
@@ -1073,7 +1078,7 @@ val commonModule =
             com.rncoding.testvineshield.core.domain.usecases.disease.DeleteOwnedBlockOccurrenceUseCase(get(), get())
         }
         viewModel { (key: com.rncoding.testvineshield.core.presentation.disease_observations.DiseaseObservationsKey) ->
-            com.rncoding.testvineshield.core.presentation.disease_observations.BlockDiseaseObservationsViewModel(key, get(), get(), get(), get(), get(), get(), get(), get())
+            com.rncoding.testvineshield.core.presentation.disease_observations.BlockDiseaseObservationsViewModel(key, get(), get(), get(), get(), get(), get(), get(), get(), get(), get())
         }
         factory { ObserveOwnedWeatherUseCase(get(), get(), get(), get(), get(), get(), get(),get()) }
         factory { RefreshOwnedWeatherUseCase(get(), get(), get(), get(), get()) }

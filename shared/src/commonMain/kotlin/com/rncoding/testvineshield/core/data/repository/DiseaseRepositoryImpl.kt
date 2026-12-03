@@ -40,11 +40,12 @@ class DiseaseRepositoryImpl(
     ): Flow<List<BlockDiseaseObservation>> =
         combine(
             diseaseOccurrenceDao.observeOwnedBlockOccurrences(ownerId, vineyardId, blockId),
-            diseaseOccurrenceDao.observeOwnedObservationSymptoms(ownerId, vineyardId, blockId)
-        ) { rows, symptoms ->
+            diseaseOccurrenceDao.observeOwnedObservationSymptoms(ownerId, vineyardId, blockId),
+            diseaseOccurrenceDao.observeOwnedCatalogueSymptoms(ownerId,vineyardId,blockId)
+        ) { rows, symptoms, catalogueSymptoms ->
             val byOccurrence = symptoms.groupBy { it.occurrenceId }
             rows.map { row ->
-                val choices = ReferenceSymptom.forDisease(row.diseaseCode).associateBy { it.code }
+                val choices = (if (row.isPredefined) ReferenceSymptom.forDisease(row.diseaseCode) else emptyList()).associateBy { it.code }
                 val recorded = byOccurrence[row.id].orEmpty().mapNotNull { symptom ->
                     choices[symptom.code]?.let { kind ->
                         ObservedReferenceSymptom(symptom.symptomId, kind, symptom.observedOn, symptom.notes)
@@ -52,7 +53,8 @@ class DiseaseRepositoryImpl(
                 }
                 BlockDiseaseObservation(
                     row.id, row.diseaseName, row.observedOn, row.severity, row.status, row.notes, row.curedAt,
-                    row.updatedAt, row.diseaseCode, recorded
+                    row.updatedAt, row.diseaseCode, recorded, row.diseaseId,row.isPredefined,
+                    catalogueSymptoms.filter { it.occurrenceId == row.id }
                 )
             }
         }
