@@ -934,4 +934,10 @@
     <string name="p03_link_first">No linked symptoms are available. Add a symptom and link it to this disease in My catalogue first.</string>
     <string name="p03_repeated_help">Record a symptom on each observed date. The same symptom may appear on several dates; on the same date, edit the existing sighting. Dates are vineyard-local calendar dates.</string>
     <string name="p03_custom_notice">Custom disease record · no verified risk model is implied</string>
+
+    <!-- P04 transactional restore -->
+    <string name="backup_import_conflict">A custom catalogue code already exists in this workspace. No records were imported.</string>
+    <string name="backup_import_expired">This restore preview expired or was already used. Open the backup again.</string>
+    <string name="backup_import_legacy_ack">Confirm that this older backup includes shared custom catalogue entries before importing.</string>
+    <string name="backup_import_unavailable">The backup could not be imported. No partial import was saved.</string>
 </resources>
