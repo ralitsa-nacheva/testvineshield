@@ -7,6 +7,9 @@ DAO=CORE/'data/local/database/daos/WorkspaceCatalogueDao.kt'
 
 def statements():
  s=MIG.read_text();return [a or b for a,b in re.findall(r'connection.execSQL\((?:"""(.*?)"""\.trimIndent\(\)|"([^"\n]*)")\)',s,re.S)]
+def ownership_statements():
+ s=(CORE/'data/local/database/migrations/Migration13To14.kt').read_text()
+ return [a or b for a,b in re.findall(r'connection.execSQL\((?:"""(.*?)"""\.trimIndent\(\)|"([^"\n]*)")\)',s,re.S)]
 def query(name):
  s=DAO.read_text()
  for m in re.finditer(r'@Query\((?:"""(.*?)"""|"([^"\n]*)")\)\s*(?:suspend )?fun (\w+)',s,re.S):
@@ -32,8 +35,8 @@ def setup():
  PRAGMA user_version=12;''');d.commit();return d
 
 def migrate(d):
- for sql in statements():d.execute(sql)
- d.execute('PRAGMA user_version=13');d.commit()
+ for sql in statements()+ownership_statements():d.execute(sql)
+ d.execute('PRAGMA user_version=14');d.commit()
 def disease(d,id,scope=None,builtin=0,code=None):
  d.execute('INSERT INTO disease(disease_id,code,name,is_predefined,workspace_id) VALUES(?,?,?,?,?)',(id,code,str(id),builtin,scope))
 
@@ -98,6 +101,65 @@ class Checks(unittest.TestCase):
    self.assertEqual(d.execute('SELECT * FROM disease').fetchall(),before)
    self.assertFalse(d.execute("SELECT 1 FROM sqlite_master WHERE name='workspace'").fetchall())
    migrate(d)
+  finally:d.close()
+
+
+class EditorChecks(unittest.TestCase):
+ def make_single(self):
+  d=setup();d.execute('DELETE FROM user WHERE user_id=2');d.commit();migrate(d);return d
+ def test_single_account_assignment_preserves_ids_and_values(self):
+  d=self.make_single()
+  try:
+   self.assertEqual(d.execute(query('assignLegacyDiseases'),dict(ownerId=1,workspaceId=1)).rowcount,1)
+   self.assertEqual(d.execute(query('assignLegacySymptoms'),dict(ownerId=1,workspaceId=1)).rowcount,1)
+   self.assertEqual(d.execute('SELECT disease_id,name,workspace_id FROM disease').fetchone(),(11,'Legacy custom',1))
+   self.assertEqual(d.execute('SELECT symptom_id,name,workspace_id FROM symptom').fetchone(),(12,'Legacy symptom',1))
+  finally:d.close()
+ def test_second_account_after_preview_denies_assignment(self):
+  d=self.make_single()
+  try:
+   d.execute("INSERT INTO user(user_email) VALUES('new account')")
+   self.assertEqual(d.execute(query('assignLegacyDiseases'),dict(ownerId=1,workspaceId=1)).rowcount,0)
+   self.assertIsNone(d.execute('SELECT workspace_id FROM disease').fetchone()[0])
+  finally:d.close()
+ def test_orphan_workspace_is_not_a_single_owner_database(self):
+  d=self.make_single()
+  try:
+   d.execute("INSERT INTO user(user_email) VALUES('new account')");d.execute('DELETE FROM user WHERE user_id=2')
+   self.assertEqual(d.execute(query('assignLegacyDiseases'),dict(ownerId=1,workspaceId=1)).rowcount,0)
+  finally:d.close()
+ def test_failure_after_disease_assignment_rolls_back_both(self):
+  d=self.make_single()
+  try:
+   d.execute("CREATE TRIGGER fail_symptom BEFORE UPDATE ON symptom BEGIN SELECT RAISE(ABORT,'test failure'); END")
+   d.commit();d.execute('BEGIN IMMEDIATE')
+   try:
+    d.execute(query('assignLegacyDiseases'),dict(ownerId=1,workspaceId=1))
+    d.execute(query('assignLegacySymptoms'),dict(ownerId=1,workspaceId=1))
+   except sqlite3.IntegrityError:d.rollback()
+   else:self.fail('Expected injected failure')
+   self.assertIsNone(d.execute('SELECT workspace_id FROM disease').fetchone()[0])
+  finally:d.close()
+ def test_linking_filters_owners_and_reference_deletion(self):
+  d=setup();migrate(d)
+  try:
+   disease(d,20,1);disease(d,21,2);disease(d,22,None,1,'builtin')
+   d.execute("INSERT INTO symptom(symptom_id,name,workspace_id,is_predefined) VALUES(20,'private',1,0)")
+   d.execute("INSERT INTO symptom(symptom_id,name,workspace_id,is_predefined) VALUES(21,'other',2,0)")
+   d.execute("INSERT INTO symptom(symptom_id,name,workspace_id,is_predefined) VALUES(22,'reference',NULL,1)")
+   for did,sid,owner,expected in [(20,20,1,1),(20,21,1,0),(22,20,1,0),(21,20,1,0),(20,22,1,1)]:
+    self.assertEqual(d.execute(query('insertOwnedLink'),dict(ownerId=owner,diseaseId=did,symptomId=sid)).rowcount,expected)
+   self.assertEqual(d.execute(query('observeLinks'),dict(ownerId=1)).fetchall(),[(20,20),(20,22)])
+   self.assertEqual(d.execute(query('observeLinks'),dict(ownerId=2)).fetchall(),[])
+   self.assertEqual(d.execute(query('deleteDisease'),dict(ownerId=1,id=20)).rowcount,0)
+   self.assertEqual(d.execute(query('deleteOwnedLink'),dict(ownerId=2,diseaseId=20,symptomId=20)).rowcount,0)
+   self.assertEqual(d.execute(query('deleteOwnedLink'),dict(ownerId=1,diseaseId=20,symptomId=20)).rowcount,1)
+  finally:d.close()
+ def test_established_scope_cannot_be_reassigned_even_with_one_account(self):
+  d=self.make_single()
+  try:
+   d.execute(query('assignLegacyDiseases'),dict(ownerId=1,workspaceId=1))
+   with self.assertRaises(sqlite3.IntegrityError):d.execute('UPDATE disease SET workspace_id=NULL WHERE disease_id=11')
   finally:d.close()
 
 if __name__=='__main__':unittest.main(verbosity=2)

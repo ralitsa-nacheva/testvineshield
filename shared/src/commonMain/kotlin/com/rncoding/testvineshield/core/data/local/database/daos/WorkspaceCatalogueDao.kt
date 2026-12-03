@@ -80,4 +80,75 @@ interface WorkspaceCatalogueDao {
         AND NOT EXISTS(SELECT 1 FROM disease_symptom_cross_ref WHERE symptom_id = :id)
     """)
     suspend fun deleteSymptom(ownerId: Long, id: Long): Int
+
+    @Query("""
+        SELECT * FROM symptom WHERE symptom_id = :id AND (is_predefined = 1 OR workspace_id IN
+        (SELECT workspace_id FROM workspace WHERE owner_user_id = :ownerId))
+    """)
+    suspend fun getSymptom(ownerId: Long, id: Long): SymptomEntity?
+
+    @Query("""
+        SELECT t.disease_id AS diseaseId, t.symptom_id AS symptomId FROM disease_symptom_cross_ref t
+        JOIN disease d ON d.disease_id = t.disease_id JOIN symptom s ON s.symptom_id = t.symptom_id
+        WHERE (d.is_predefined = 1 OR d.workspace_id IN (SELECT workspace_id FROM workspace WHERE owner_user_id = :ownerId))
+          AND (s.is_predefined = 1 OR s.workspace_id IN (SELECT workspace_id FROM workspace WHERE owner_user_id = :ownerId))
+        ORDER BY t.disease_id, t.symptom_id
+    """)
+    fun observeLinks(ownerId: Long): Flow<List<com.rncoding.testvineshield.core.domain.datamodels.CatalogueLink>>
+
+    @Query("""
+        SELECT (SELECT count(*) FROM disease WHERE is_predefined = 0 AND workspace_id IS NULL) AS diseases,
+               (SELECT count(*) FROM symptom WHERE is_predefined = 0 AND workspace_id IS NULL) AS symptoms,
+               (SELECT count(*) FROM user) AS localAccounts,
+               (SELECT count(*) FROM workspace) AS localWorkspaces
+    """)
+    fun observeLegacySummary(): Flow<com.rncoding.testvineshield.core.domain.datamodels.LegacyCatalogueSummary>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM disease_symptom_cross_ref WHERE disease_id = :diseaseId AND symptom_id = :symptomId)")
+    suspend fun hasLink(diseaseId: Long, symptomId: Long): Boolean
+
+    @Query("""
+        INSERT INTO disease_symptom_cross_ref(disease_id,symptom_id)
+        SELECT d.disease_id,s.symptom_id FROM disease d JOIN symptom s ON s.symptom_id = :symptomId
+        WHERE d.disease_id = :diseaseId AND d.is_predefined = 0
+          AND d.workspace_id IN (SELECT workspace_id FROM workspace WHERE owner_user_id = :ownerId)
+          AND (s.is_predefined = 1 OR s.workspace_id = d.workspace_id)
+    """)
+    suspend fun insertOwnedLink(ownerId: Long, diseaseId: Long, symptomId: Long): Long
+
+    @Query("""
+        DELETE FROM disease_symptom_cross_ref WHERE disease_id = :diseaseId AND symptom_id = :symptomId
+          AND disease_id IN (SELECT disease_id FROM disease WHERE is_predefined = 0 AND workspace_id IN
+          (SELECT workspace_id FROM workspace WHERE owner_user_id = :ownerId))
+          AND symptom_id IN (SELECT symptom_id FROM symptom WHERE is_predefined = 1 OR workspace_id IN
+          (SELECT workspace_id FROM workspace WHERE owner_user_id = :ownerId))
+    """)
+    suspend fun deleteOwnedLink(ownerId: Long, diseaseId: Long, symptomId: Long): Int
+
+    @Query("""
+        SELECT (SELECT count(*) FROM disease WHERE is_predefined = 0 AND workspace_id IS NULL) AS diseases,
+               (SELECT count(*) FROM symptom WHERE is_predefined = 0 AND workspace_id IS NULL) AS symptoms,
+               (SELECT count(*) FROM user) AS localAccounts,
+               (SELECT count(*) FROM workspace) AS localWorkspaces
+    """)
+    suspend fun legacySummary(): com.rncoding.testvineshield.core.domain.datamodels.LegacyCatalogueSummary
+
+    @Query("""
+        UPDATE disease SET workspace_id = :workspaceId WHERE workspace_id IS NULL AND is_predefined = 0
+          AND (SELECT count(*) FROM user) = 1 AND (SELECT count(*) FROM workspace) = 1
+          AND EXISTS(SELECT 1 FROM workspace WHERE workspace_id = :workspaceId AND owner_user_id = :ownerId)
+    """)
+    suspend fun assignLegacyDiseases(ownerId: Long, workspaceId: Long): Int
+
+    @Query("""
+        UPDATE symptom SET workspace_id = :workspaceId WHERE workspace_id IS NULL AND is_predefined = 0
+          AND (SELECT count(*) FROM user) = 1 AND (SELECT count(*) FROM workspace) = 1
+          AND EXISTS(SELECT 1 FROM workspace WHERE workspace_id = :workspaceId AND owner_user_id = :ownerId)
+    """)
+    suspend fun assignLegacySymptoms(ownerId: Long, workspaceId: Long): Int
+
+    @Query("SELECT * FROM disease WHERE is_predefined = 0 AND workspace_id IS NULL ORDER BY disease_id")
+    suspend fun legacyDiseases(): List<DiseaseEntity>
+    @Query("SELECT * FROM symptom WHERE is_predefined = 0 AND workspace_id IS NULL ORDER BY symptom_id")
+    suspend fun legacySymptoms(): List<SymptomEntity>
 }

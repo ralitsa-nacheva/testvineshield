@@ -89,7 +89,7 @@ class WorkspaceCatalogueMigrationTest {
             }
         }
         val failing = Room.databaseBuilder<VineshieldDatabase>(context,name)
-            .addMigrations(broken).setDriver(BundledSQLiteDriver()).build()
+            .addMigrations(broken, MIGRATION_13_14).setDriver(BundledSQLiteDriver()).build()
         try {
             assertFailsWith<Exception> { failing.workspaceCatalogueDao().workspaceForOwner(1) }
             failing.close()
@@ -100,5 +100,22 @@ class WorkspaceCatalogueMigrationTest {
             val retry = buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,name))
             try { assertNotNull(retry.workspaceCatalogueDao().workspaceForOwner(1)) } finally { retry.close() }
         } finally { failing.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun v13UpgradePreservesAllColumnsAndExistingScopes(): Unit = runBlocking {
+        val name = "p02b-v13-${UUID.randomUUID()}.db"
+        seed(name)
+        raw(name) { connection -> MIGRATION_12_13.migrate(connection); connection.execSQL("PRAGMA user_version=13") }
+        val fields = raw(name) { columns(it) }
+        val before = raw(name) { rows(it,fields) }
+        val database = buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,name))
+        try {
+            assertNotNull(database.workspaceCatalogueDao().workspaceForOwner(1))
+            database.close()
+            raw(name) { connection ->
+                assertEquals(before,rows(connection,fields))
+                connection.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(14L,it.getLong(0)) }
+            }
+        } finally { database.close(); context.deleteDatabase(name) }
     }
 }

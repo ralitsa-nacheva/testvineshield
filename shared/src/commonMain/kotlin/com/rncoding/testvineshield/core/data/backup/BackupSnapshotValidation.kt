@@ -16,7 +16,7 @@ internal object BackupSnapshotValidation {
         fun valid(condition: Boolean) = snapshotCheck(condition, BackupSnapshotFailure.InvalidGraph)
         val sourceSpecs = when {
             snapshot.payloadVersion == 1 && snapshot.sourceRoomVersion == 12 -> LegacyBackupTablePolicyV1.tables
-            snapshot.payloadVersion == 2 && snapshot.sourceRoomVersion == 13 -> BackupTablePolicy.tables
+            snapshot.payloadVersion == 2 && snapshot.sourceRoomVersion in 13..14 -> BackupTablePolicy.tables
             else -> { valid(false); emptyList() }
         }
         valid(snapshot.sourceOwnerId > 0)

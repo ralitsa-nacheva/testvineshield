@@ -1046,6 +1046,11 @@ val commonModule =
         factory<SprayExportEncoder> { SprayExportEncoderImpl() }
         factory { PrepareSprayExportUseCase(get(), get(), get(), get(), get(), get()) }
         viewModel { (key: com.rncoding.testvineshield.core.domain.usecases.activity.SprayKey) -> SprayExportViewModel(key, get(), get()) }
+        factory { com.rncoding.testvineshield.core.domain.usecases.disease.ManageWorkspaceCatalogueUseCase(get()) }
+        viewModel { (ownerId: Long) ->
+            com.rncoding.testvineshield.core.presentation.disease_catalogue.WorkspaceCatalogueViewModel(
+                ownerId,get(),get(),get<com.rncoding.testvineshield.core.domain.auth.AuthenticatedUserProvider>())
+        }
         viewModel {
             com.rncoding.testvineshield.core.presentation.disease_catalogue.DiseaseCatalogueViewModel(get())
         }

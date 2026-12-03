@@ -9,6 +9,9 @@ import com.rncoding.testvineshield.core.presentation.disease_observations.builtI
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -25,6 +28,11 @@ fun DiseaseCatalogueScreenRoot(
     diseaseId: Long? = null,
     onOpenDisease: (Long) -> Unit = {}
 ) {
+    var manage by remember(ownerId) { mutableStateOf(false) }
+    if (manage) {
+        WorkspaceCatalogueScreenRoot(ownerId,onBack = { manage = false })
+        return
+    }
     val viewModel = koinViewModel<DiseaseCatalogueViewModel>(key = "disease-catalogue-$ownerId-$diseaseId")
     val state by viewModel.state.collectAsStateWithLifecycle()
 
@@ -34,6 +42,9 @@ fun DiseaseCatalogueScreenRoot(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item(key = "catalogue:manage",contentType = "catalogue:manage") {
+                OutlinedButton(onClick = userAction { manage = true }) { Text(stringResource(Res.string.catalogue_manage)) }
+            }
             when (val current = state) {
                 DiseaseCatalogueState.Loading -> item(key = "fixed:DiseaseCatalogueScreen:1", contentType = "fixed:DiseaseCatalogueScreen:1") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 DiseaseCatalogueState.Unavailable -> item(key = "fixed:DiseaseCatalogueScreen:2", contentType = "fixed:DiseaseCatalogueScreen:2") {

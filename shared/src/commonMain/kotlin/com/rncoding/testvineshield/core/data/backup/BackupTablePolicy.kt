@@ -1,6 +1,6 @@
 package com.rncoding.testvineshield.core.data.backup
 
-/** Explicit schema-13 capture policy. Never derive SQL/table names from an imported archive. */
+/** Explicit schema-14 capture policy. Never derive SQL/table names from an imported archive. */
 internal data class BackupReference(val column: String, val table: String, val targetColumn: String)
 internal data class BackupTableSpec(
     val name: String, val columns: List<String>, val primaryKey: List<String>,
@@ -8,7 +8,7 @@ internal data class BackupTableSpec(
 )
 
 internal object BackupTablePolicy {
-    const val ROOM_VERSION = 13
+    const val ROOM_VERSION = 14
     val excluded = setOf("user", "security_settings")
     val tables = listOf(
         BackupTableSpec(

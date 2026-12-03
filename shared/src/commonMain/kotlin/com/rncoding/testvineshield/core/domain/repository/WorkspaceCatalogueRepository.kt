@@ -16,4 +16,10 @@ interface WorkspaceCatalogueRepository {
     suspend fun createSymptom(value: SymptomDomainModel): Long
     suspend fun updateSymptom(value: SymptomDomainModel): Boolean
     suspend fun deleteSymptom(id: Long): Boolean
+    fun observeCatalogue(): Flow<com.rncoding.testvineshield.core.domain.datamodels.WorkspaceCatalogue>
+    suspend fun applyChange(ownerId: Long, change: com.rncoding.testvineshield.core.domain.datamodels.CatalogueChange):
+        com.rncoding.testvineshield.core.domain.error.Result<Unit, com.rncoding.testvineshield.core.domain.error.CatalogueError>
+    suspend fun previewLegacy(ownerId: Long): com.rncoding.testvineshield.core.domain.error.Result<
+        com.rncoding.testvineshield.core.domain.datamodels.LegacyCataloguePreview,
+        com.rncoding.testvineshield.core.domain.error.CatalogueError>
 }

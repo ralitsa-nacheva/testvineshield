@@ -109,7 +109,7 @@ class WorkspaceCatalogueIntegrationTest {
         val snapshot = assertIs<Result.Success<com.rncoding.testvineshield.core.domain.backup.OwnedBackupSnapshot>>(
             BackupSnapshotRepositoryImpl(db).capture(first.userId, 100)).data
         assertEquals(2, snapshot.payloadVersion)
-        assertEquals(13, snapshot.sourceRoomVersion)
+        assertEquals(14, snapshot.sourceRoomVersion)
         assertFalse(snapshot.toString().contains("PRIVATE_OTHER"))
         val rows = snapshot.tables.single { it.name == "disease" }
         assertEquals(4, rows.rows.size)

@@ -35,4 +35,10 @@ class WorkspaceBackupCompatibilityTest {
             } })) })
         assertFailsWith<BackupSnapshotException> { BackupSnapshotValidation.validate(snapshot) }
     }
+
+    @Test fun schema14UsesTheSameV2ColumnsWithoutRelabellingOlderSnapshots() {
+        val snapshot = current().copy(sourceRoomVersion = 14)
+        val bytes = BackupPayloadCodec.encode(snapshot)
+        try { assertEquals(snapshot,BackupPayloadCodec.decode(bytes)) } finally { bytes.fill(0) }
+    }
 }
