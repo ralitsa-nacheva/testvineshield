@@ -1,0 +1,77 @@
+"""Bounded P05 source checks; not Kotlin, Compose, ActivityResult or UIKit execution.
+
+Self-contained: no imports from older delivery verification scripts.
+"""
+from pathlib import Path
+import hashlib,re,unittest
+ROOT=Path(__file__).resolve().parents[1]
+BASE=ROOT/'shared/src'
+CORE=BASE/'commonMain/kotlin/com/rncoding/testvineshield/core'
+def text(path):return path.read_text(encoding='utf-8')
+VM=text(CORE/'presentation/backup/RestoreViewModel.kt')
+SCREEN=text(CORE/'presentation/backup/RestoreScreen.kt')
+READER=text(CORE/'presentation/backup/BackupDocumentReader.kt')
+ANDROID=text(BASE/'androidMain/kotlin/com/rncoding/testvineshield/core/presentation/backup/BackupDocumentReader.android.kt')
+IOS=text(BASE/'iosMain/kotlin/com/rncoding/testvineshield/core/presentation/backup/BackupDocumentReader.ios.kt')
+class Contracts(unittest.TestCase):
+ def test_engine_and_archive_contracts_are_unchanged(self):
+  # Only these two exact variants of BackupImportValidation.kt were reviewed.
+  # The second removes redundant serialization imports plus one blank-line change.
+  # Do not replace this with an arbitrary locally computed checksum or blanket filtering.
+  expected_hashes={'data/backup/BackupRestoreEngineImpl.kt': '361f49c33500a46789fb41f78cebc9232dcc9cd7fe4bae8898edcc93946e33b4', 'data/backup/BackupImportValidation.kt': '35c98f4f83a211596f817131c1181fb1a5950e55456252803bf1ebaf0d561cb9', 'data/backup/BackupImportFields.kt': '2b7d92b2251b57093d3cfc07e7f3007da9c28d611fc6c236974c4c3773927365', 'data/backup/BackupPayloadCodec.kt': '93ac204bff903509d13da4c1586345d471ee838bcf1e5bc402065c2f422b34f3', 'data/backup/BackupTablePolicy.kt': '32760a9babc3477838145998a505326cd87593d370b8d6a463c5149c18c1fdaa', 'data/backup/LegacyBackupTablePolicyV1.kt': 'aeb826e132fa7d2a757bbabd0a971d714459de41aea409324e5f6723f1dac81c', 'data/backup/LegacyBackupTablePolicyV2.kt': 'e533b1c87b8ba1862350a793d326586efc852c3ab4022c732901e3452c00a7c8', 'domain/backup/BackupRestoreEngine.kt': '267fe0803ef6745ec4e7db9a2ac4fc3d482f02482768b2290c1bf82f5b0de6eb', 'data/local/database/VineshieldDatabase.kt': '4d126de84fc669df95c95ea18d9b7d01d2c820d753bfd76aa363c65127e9bc88'}
+  for relative,digest in expected_hashes.items():
+   accepted={digest}
+   if relative=='data/backup/BackupImportValidation.kt':
+    accepted.add('ffd3c28f234e18174bf6a45f315aed9bd224b469acfdeed97bef24500992dab1')
+   actual=hashlib.sha256(text(CORE/relative).encode('utf-8')).hexdigest()
+   self.assertIn(actual,accepted,f'{relative}: source differs from both reviewed baselines; inspect the diff before changing the verifier.')
+ def test_navigation_persists_only_a_registered_route(self):
+  route=text(CORE/'presentation/navigation/AppRoute.kt')
+  self.assertRegex(route,r'@Serializable\s+data object RestoreRoute : AppRoute')
+  self.assertIn('subclass(RestoreRoute::class)',text(CORE/'presentation/navigation/VineshieldNavgationState.kt'))
+  self.assertIn('entry<RestoreRoute>',text(CORE/'presentation/navigation/AuthenticatedApp.kt'))
+  self.assertIn('onRestore = { navigationState.navigate(RestoreRoute) }',text(CORE/'presentation/navigation/AuthenticatedApp.kt'))
+ def test_restore_does_not_save_private_drafts(self):
+  for source in (VM,SCREEN):
+   executable='\n'.join(line for line in source.splitlines() if not line.lstrip().startswith(('/**','*','//')))
+   self.assertNotRegex(executable,r'\b(rememberSaveable|SavedStateHandle|Serializable)\b')
+  self.assertIn('generation++',VM);self.assertIn('current!==boundSession',VM)
+ def test_android_picker_orphan_guard_and_read_only_access(self):
+  self.assertIn('ActivityResultContracts.OpenDocument()',ANDROID)
+  self.assertIn('pickerInFlight',ANDROID);self.assertIn('request?.complete(uri)',ANDROID)
+  self.assertIn('openInputStream(uri)',ANDROID);self.assertIn('input.read(it)',ANDROID)
+  self.assertNotRegex(ANDROID,r'openOutputStream|deleteDocument|takePersistableUriPermission|readBytes\(')
+  self.assertEqual(1,ANDROID.count('rememberSaveable {'))
+ def test_ios_copied_coordinated_stream_and_scope_cleanup(self):
+  for token in ('forOpeningContentTypes=listOf(UTTypeData),asCopy=true','coordinateReadingItemAtURL','startAccessingSecurityScopedResource','stopAccessingSecurityScopedResource','input.close()','continuation.isActive','retainedDelegate=null'):
+   self.assertIn(token,IOS)
+  self.assertNotRegex(IOS,r'writeToFile|removeItemAt|dataWithContents|NSData\.create')
+ def test_common_reader_bounds_match_current_envelope(self):
+  self.assertIn('MAX_BACKUP_DOCUMENT_BYTES = 64 * 1024 * 1024 + 113',READER)
+  self.assertIn('if(count>maxBytes-total)',READER);self.assertIn('if(total<113',READER)
+  self.assertIn('VSHLDBK1',READER);self.assertIn('checkCancellation()',READER)
+ def test_permission_and_owned_buffer_cleanup_exist_at_all_boundaries(self):
+  for source in (ANDROID,IOS):
+   self.assertIn('if(!mayRead())',source);self.assertIn('task.cancelAndJoin()',source)
+   self.assertIn('if(!delivered) ownedBytes?.fill(0)',source)
+  self.assertIn('chunks.forEach { it.fill(0) }',READER)
+  self.assertIn('envelope?.fill(0)',VM);self.assertIn("secret.fill('\\u0000')",VM)
+ def test_explicit_confirmation_and_uncertain_commit_outcome(self):
+  self.assertEqual(1,VM.count('engine.commit('))
+  self.assertNotIn('engine.commit(',SCREEN)
+  self.assertIn('if(!validateConfirmation()) return',VM)
+  self.assertIn('commitInvoked=true',VM);self.assertIn('RestoreNotice.OutcomeUnknown',VM)
+  self.assertIn('sessions.getSessionState()',VM)
+  self.assertIn('restore_confirm_help',SCREEN);self.assertIn('vm.confirmRestore()',SCREEN)
+ def test_old_unavailable_restore_copy_is_removed(self):
+  self.assertNotIn('backup_restore_pending',text(CORE/'presentation/backup/BackupScreen.kt'))
+  for lang in ('values','values-bg'):
+   resource=text(BASE/'commonMain/composeResources'/lang/'strings.xml')
+   self.assertNotIn('backup_restore_pending',resource)
+   self.assertIn('name="restore_account_help"',resource)
+   self.assertIn('name="restore_conflict_help"',resource)
+ def test_singleton_engine_and_restore_viewmodel_bound(self):
+  di=text(CORE.parent/'di/CommonModule.kt')
+  self.assertEqual(1,di.count('single<com.rncoding.testvineshield.core.domain.backup.BackupRestoreEngine>'))
+  self.assertEqual(1,di.count('presentation.backup.RestoreViewModel(ownerId, get(), get(), get())'))
+if __name__=='__main__':unittest.main(verbosity=2)

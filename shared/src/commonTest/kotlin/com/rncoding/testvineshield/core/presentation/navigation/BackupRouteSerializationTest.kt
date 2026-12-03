@@ -14,4 +14,11 @@ class BackupRouteSerializationTest {
         assertFalse(encoded.contains("passphrase", ignoreCase = true))
         assertFalse(encoded.contains("content", ignoreCase = true))
     }
+    @Test fun restoreRouteSavesNoPreviewBytesOrCredentials() {
+        val json=Json {serializersModule=vineShieldSerializersModule}
+        val serializer=PolymorphicSerializer(NavKey::class)
+        val encoded=json.encodeToString(serializer,RestoreRoute)
+        assertEquals(RestoreRoute,json.decodeFromString(serializer,encoded))
+        for(secret in listOf("passphrase","preview","ticket","bytes","uri","ownerId")) assertFalse(encoded.contains(secret,ignoreCase=true))
+    }
 }

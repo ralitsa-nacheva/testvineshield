@@ -43,6 +43,10 @@ fun LoginScreen(
     ) {
 
         AppLanguageSelector(enabled = !uiState.isSubmitting)
+        com.rncoding.testvineshield.core.presentation.components.InfoHelp(
+            title = stringResource(Res.string.restore_account_title),
+            text = stringResource(Res.string.restore_account_help)
+        )
 
         Text(
             text = "VineShield"

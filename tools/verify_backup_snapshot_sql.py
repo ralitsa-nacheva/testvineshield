@@ -70,18 +70,18 @@ def run():
                 db.execute('INSERT INTO "' + spec['name'] + '" VALUES(' + ','.join('?' for _ in row) + ')', list(row.values()))
         for spec in specs:
             for owner in (1, 2):
-                cursor = db.execute(spec['sql'], (owner,) if spec['owner'] else ())
+                cursor = db.execute(spec['sql'], {'1':owner} if spec['owner'] else {})
                 rows = cursor.fetchall()
                 assert [c[0] for c in cursor.description] == spec['columns']
                 assert len(rows) == 1, (spec['name'], owner, rows)
                 if owner == 1: assert 'PRIVATE_OTHER_OWNER' not in str(rows)
                 assert 'NEVER_EXPORT_' not in str(rows)
-            if spec['owner']: assert not db.execute(spec['sql'], (999,)).fetchall()
+            if spec['owner']: assert not db.execute(spec['sql'], {'1':999}).fetchall()
         # A cross-owner treatment link is captured only under its occurrence owner;
         # graph validation must then reject its missing activity, not export private activity content.
         spec = next(s for s in specs if s['name'] == 'OccurrenceActivityCrossRef')
         db.execute('UPDATE OccurrenceActivityCrossRef SET activity_id=1012 WHERE occurrence_id=13')
-        row = db.execute(spec['sql'], (1,)).fetchone()
+        row = db.execute(spec['sql'], {'1':1}).fetchone()
         assert row[spec['columns'].index('activity_id')] == 1012
     # Verify an ordinary SQLite WAL read transaction observes one point in time.
     with tempfile.TemporaryDirectory() as folder:

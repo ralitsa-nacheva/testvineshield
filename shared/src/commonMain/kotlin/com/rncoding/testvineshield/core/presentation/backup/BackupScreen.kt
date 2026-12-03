@@ -27,7 +27,7 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-internal fun BackupScreenRoot(ownerId: Long, onBack: () -> Unit, onBusyChanged: (Boolean) -> Unit = {}) {
+internal fun BackupScreenRoot(ownerId: Long, onBack: () -> Unit, onBusyChanged: (Boolean) -> Unit = {}, onRestore: () -> Unit = {}) {
     val vm = koinViewModel<BackupViewModel>(key = "backup-$ownerId", parameters = { parametersOf(ownerId) })
     val state by vm.state.collectAsStateWithLifecycle()
     val saver = rememberBackupDocumentSaver()
@@ -55,7 +55,9 @@ internal fun BackupScreenRoot(ownerId: Long, onBack: () -> Unit, onBusyChanged: 
         Column(Modifier.padding(padding).fillMaxHeight().widthIn(max = 720.dp).fillMaxWidth()
             .imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(Res.string.backup_restore_pending), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(enabled = !state.busy, modifier = Modifier.fillMaxWidth(), onClick = userAction(onRestore)) {
+                Text(stringResource(Res.string.restore_title))
+            }
             InfoHelp(title = stringResource(Res.string.backup_scope_title), text = stringResource(Res.string.backup_scope_help))
             OutlinedTextField(
                 value = state.passphrase, onValueChange = { activity(); vm.onPassphrase(it) },

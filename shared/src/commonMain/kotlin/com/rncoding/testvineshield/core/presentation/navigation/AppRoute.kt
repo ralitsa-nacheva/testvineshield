@@ -102,3 +102,6 @@ data class SprayExportRoute(val vineyardId: Long, val activityId: Long) : AppRou
 
 @Serializable
 data object BackupRoute : AppRoute
+
+@Serializable
+data object RestoreRoute : AppRoute

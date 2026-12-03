@@ -57,6 +57,10 @@ def schema():
   db.execute('CREATE TABLE "'+spec['name']+'" ('+','.join(cols)+')')
  return db
 
+def numbered_bindings(parameters):
+ # sqlite3 treats ?1, ?2, ... as named placeholders; bind by name, not a sequence.
+ return {str(index+1):value for index,value in enumerate(parameters)}
+
 def insert_sql(spec):return 'INSERT INTO "'+spec['name']+'" ('+','.join('"'+c+'"' for c in spec['columns'])+') VALUES ('+','.join('?'+str(i+1) for i in range(len(spec['columns'])))+')'
 def values(spec,id=1):
  return [None if FIELDS[spec['name']][c].endswith('?') and c not in spec['pk'] and not any(r[0]==c for r in spec['refs']) else
@@ -74,14 +78,14 @@ class Checks(unittest.TestCase):
  def test_dependency_order_is_acyclic_and_complete(self):self.assertEqual(len(ordered()),26)
  def test_all_parameterized_insert_shapes_bind_on_sqlite(self):
   d=schema()
-  for s in ordered():d.execute(insert_sql(s),values(s))
+  for s in ordered():d.execute(insert_sql(s),numbered_bindings(values(s)))
   self.assertEqual([],d.execute('PRAGMA foreign_key_check').fetchall())
   self.assertEqual(1,d.execute('SELECT count(*) FROM vineyard').fetchone()[0]);d.close()
  def test_late_constraint_failure_rolls_back_all_26_tables(self):
   d=schema();d.execute('BEGIN IMMEDIATE')
   try:
-   for s in ordered():d.execute(insert_sql(s),values(s))
-   s=SPECS[-1];d.execute(insert_sql(s),values(s))
+   for s in ordered():d.execute(insert_sql(s),numbered_bindings(values(s)))
+   s=SPECS[-1];d.execute(insert_sql(s),numbered_bindings(values(s)))
    self.fail('Duplicate primary key accepted')
   except sqlite3.IntegrityError:d.rollback()
   for s in SPECS:self.assertEqual(0,d.execute('SELECT count(*) FROM "'+s['name']+'"').fetchone()[0])
@@ -91,17 +95,17 @@ class Checks(unittest.TestCase):
   d.execute('DELETE FROM vineyard')
   text=re.search(r'usePrepared\("(SELECT MAX\(COALESCE.*?sqlite_sequence.*?)"\)',ENGINE)[1].replace('\\"','"')
   text=text.replace('${spec.primaryKey.single()}','vineyard_id').replace('${spec.name}','vineyard')
-  self.assertEqual(900,d.execute(text,('vineyard',)).fetchone()[0]);d.close()
+  self.assertEqual(900,d.execute(text,{'1':'vineyard'}).fetchone()[0]);d.close()
  def test_actual_cleanup_queries_only_touch_new_parent(self):
   d=schema()
-  v=next(s for s in SPECS if s['name']=='vineyard');d.execute(insert_sql(v),values(v))
-  row=values(v);row[v['columns'].index('vineyard_id')]=2;d.execute(insert_sql(v),row)
+  v=next(s for s in SPECS if s['name']=='vineyard');d.execute(insert_sql(v),numbered_bindings(values(v)))
+  row=values(v);row[v['columns'].index('vineyard_id')]=2;d.execute(insert_sql(v),numbered_bindings(row))
   d.execute("INSERT INTO weather_source VALUES(1,'old'),(2,'new')")
   sql=re.search(r'usePrepared\("(DELETE FROM weather_source WHERE vineyard_id=\?1)"\)',ENGINE)[1]
-  d.execute(sql,(2,));self.assertEqual([(1,'old')],d.execute('SELECT * FROM weather_source').fetchall());d.close()
+  d.execute(sql,{'1':2});self.assertEqual([(1,'old')],d.execute('SELECT * FROM weather_source').fetchall());d.close()
  def test_legacy_policies_remain_frozen(self):
   expected={'LegacyBackupTablePolicyV1.kt': 'aeb826e132fa7d2a757bbabd0a971d714459de41aea409324e5f6723f1dac81c', 'LegacyBackupTablePolicyV2.kt': 'e533b1c87b8ba1862350a793d326586efc852c3ab4022c732901e3452c00a7c8'}
-  for name,digest in expected.items():self.assertEqual(digest,hashlib.sha256((CORE/'data/backup'/name).read_bytes()).hexdigest())
+  for name,digest in expected.items():self.assertEqual(digest,hashlib.sha256((CORE/'data/backup'/name).read_text(encoding='utf-8').encode('utf-8')).hexdigest())
  def test_writer_bound_once_and_no_schema_or_credential_import(self):
   di=(CORE.parent/'di/CommonModule.kt').read_text(encoding='utf-8')
   self.assertEqual(1,di.count('single<com.rncoding.testvineshield.core.domain.backup.BackupRestoreEngine>'))

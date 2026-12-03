@@ -417,6 +417,15 @@ fun AuthenticatedApp(
                     entry<BackupRoute> { route ->
                         com.rncoding.testvineshield.core.presentation.backup.BackupScreenRoot(
                             ownerId = userId,
+                            onRestore = { navigationState.navigate(RestoreRoute) },
+                            onBack = { navigationState.goBack() },
+                            onBusyChanged = { if (it) busyRecordRoute = route else if (busyRecordRoute == route) busyRecordRoute = null }
+                        )
+                    }
+
+                    entry<RestoreRoute> { route ->
+                        com.rncoding.testvineshield.core.presentation.backup.RestoreScreenRoot(
+                            ownerId = userId,
                             onBack = { navigationState.goBack() },
                             onBusyChanged = { if (it) busyRecordRoute = route else if (busyRecordRoute == route) busyRecordRoute = null }
                         )

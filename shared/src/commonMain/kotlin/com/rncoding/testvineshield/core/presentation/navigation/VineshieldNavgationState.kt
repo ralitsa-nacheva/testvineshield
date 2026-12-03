@@ -50,6 +50,7 @@ internal val vineShieldSerializersModule =
             subclass(AccountRoute::class)
             subclass(SecuritySettingsRoute::class)
             subclass(BackupRoute::class)
+            subclass(RestoreRoute::class)
         }
     }
 

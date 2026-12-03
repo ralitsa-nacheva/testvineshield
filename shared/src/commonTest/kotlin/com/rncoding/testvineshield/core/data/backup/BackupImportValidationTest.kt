@@ -41,7 +41,7 @@ class BackupImportValidationTest {
     }
     @Test fun cooperativeCancellationIsNotSwallowedByValidator() {
         var calls=0
-        assertFailsWith<kotlinx.coroutines.CancellationException> { BackupImportValidation.validate(snapshot()) { if(++calls==2) throw kotlinx.coroutines.CancellationException() } }
+        assertFailsWith<kotlinx.coroutines.CancellationException> { BackupImportValidation.validate(snapshot()) { if(++calls==2) throw kotlinx.coroutines.CancellationException("Test cancellation", null) } }
     }
     private fun n(value: Long)=BackupValue.Integer(value)
     private fun t(value: String)=BackupValue.Text(value)
