@@ -206,6 +206,30 @@ kotlin {
     }
 }
 
+// P06A is opt-in. No Sealite dependency or qualification source enters the normal build.
+if (providers.gradleProperty("sealiteQualification").orNull == "true") {
+    kotlin.sourceSets {
+        fun org.jetbrains.kotlin.gradle.plugin.KotlinSourceSet.qualifySealite() {
+            kotlin.srcDir("src/encryptionQualification/kotlin")
+            dependencies {
+                implementation("io.github.pasichdev:sealite:1.0.1") { version { strictly("1.0.1") } }
+                implementation("androidx.sqlite:sqlite:2.7.1") { version { strictly("2.7.1") } }
+                implementation("androidx.sqlite:sqlite-bundled:2.7.1") { version { strictly("2.7.1") } }
+                implementation("org.jetbrains.kotlinx:atomicfu:0.33.0") { version { strictly("0.33.0") } }
+                implementation("org.jetbrains.kotlin:kotlin-stdlib:2.4.21") { version { strictly("2.4.21") } }
+            }
+        }
+        getByName("androidDeviceTest").apply {
+            qualifySealite()
+            kotlin.srcDir("src/encryptionQualificationAndroidTest/kotlin")
+        }
+        getByName("iosTest").apply {
+            qualifySealite()
+            kotlin.srcDir("src/encryptionQualificationIosTest/kotlin")
+        }
+    }
+}
+
 // -----------------------------------------------------------------------------
 // Room KSP
 // -----------------------------------------------------------------------------

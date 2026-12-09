@@ -18,13 +18,15 @@ import com.rncoding.testvineshield.core.data.local.database.migrations.WORKSPACE
 import com.rncoding.testvineshield.core.data.local.database.migrations.MIGRATION_13_14
 import com.rncoding.testvineshield.core.data.local.database.migrations.LEGACY_CATALOGUE_CALLBACK
 import com.rncoding.testvineshield.core.data.local.database.migrations.MIGRATION_14_15
+import androidx.sqlite.SQLiteDriver
 import androidx.room.RoomDatabase
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
 fun buildVineshieldDatabase(
-    builder: RoomDatabase.Builder<VineshieldDatabase>
+    builder: RoomDatabase.Builder<VineshieldDatabase>,
+    driver: SQLiteDriver = BundledSQLiteDriver()
 ): VineshieldDatabase {
 
     return builder
@@ -33,9 +35,7 @@ fun buildVineshieldDatabase(
         .addCallback(LEGACY_CATALOGUE_CALLBACK)
         .addCallback(WEATHER_SOURCE_CALLBACK)
         .addCallback(BLOCK_STAGE_HISTORY_CALLBACK)
-        .setDriver(
-            BundledSQLiteDriver()
-        )
+        .setDriver(driver)
         .setQueryCoroutineContext(
             Dispatchers.IO
         )
