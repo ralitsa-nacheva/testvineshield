@@ -80,6 +80,7 @@ kotlin {
     // -------------------------------------------------------------------------
 
     sourceSets {
+        // Native SQLite integration tests use standard androidDeviceTest/iosTest directories.
 
         // =====================================================================
         // COMMON MAIN

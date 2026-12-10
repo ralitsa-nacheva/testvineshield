@@ -3,6 +3,8 @@ package com.rncoding.testvineshield.core.data.backup
 import androidx.room.RoomDatabase
 import androidx.room.useReaderConnection
 import androidx.room.useWriterConnection
+import com.rncoding.testvineshield.core.data.database_protection.ContentVerification
+import com.rncoding.testvineshield.core.data.database_protection.SQLiteMigrationVerifier
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -140,6 +142,8 @@ internal class SealiteQualificationChecks(
         try {
             source = plain.userDao().insertUser(UserEntity(email="qualification@example.invalid", passwordHash="SYNTHETIC_HASH", passwordSalt="SYNTHETIC_SALT"))
             fixture(plain, source)
+            val other = plain.userDao().insertUser(UserEntity(email="second-qualification@example.invalid", passwordHash="OTHER_SYNTHETIC_HASH", passwordSalt="OTHER_SYNTHETIC_SALT"))
+            plain.useWriterConnection { c -> c.usePrepared("INSERT INTO security_settings(user_id,biometric_enabled,app_pin_enabled,inactivity_lock_enabled) VALUES(?1,0,0,0)") { it.bindLong(1, other); it.step() } }
             plain.useWriterConnection { c -> c.usePrepared("INSERT INTO security_settings(user_id,biometric_enabled,app_pin_enabled,inactivity_lock_enabled) VALUES(?1,0,0,0)") { it.bindLong(1, source); it.step() } }
             captured = assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(plain).capture(source, 100)).data
             assertEquals(26, captured.tables.size); assertTrue(captured.tables.all { it.rows.isNotEmpty() })
@@ -180,6 +184,55 @@ internal class SealiteQualificationChecks(
             finally { reopened.close() }
         }
         assertContentEquals(beforeBytes, files.read("room-plain.db"))
+        verifyHistoricalMigrationAndInterruptedActivation()
+    }
+
+    /** Real Room14→15 plus independent encrypted references, including already-migrated restart. */
+    private suspend fun verifyHistoricalMigrationAndInterruptedActivation() {
+        val sourceName = "migration-source.db"
+        val candidateName = "migration-candidate.db"
+        val source = buildVineshieldDatabase(builder(files.path(sourceName)))
+        val owner: Long
+        try {
+            owner = source.userDao().insertUser(UserEntity(email="migration@example.invalid", passwordHash="MIGRATION_HASH", passwordSalt="MIGRATION_SALT"))
+            fixture(source, owner)
+        } finally { source.close() }
+        // Construct a version14 fixture from the current schema by reversing ONLY14→15's key change.
+        // This is a declared historical fixture, not evidence for every earlier application version.
+        BundledSQLiteDriver().open(files.path(sourceName)).use { c ->
+            c.execute("PRAGMA foreign_keys=OFF")
+            c.execute("BEGIN")
+            try {
+                c.execute("CREATE TABLE occurrence_symptom_cross_ref_old(occurrence_id INTEGER NOT NULL,symptom_id INTEGER NOT NULL,observed_at TEXT NOT NULL,severity TEXT NOT NULL,notes TEXT NOT NULL,PRIMARY KEY(occurrence_id,symptom_id),FOREIGN KEY(occurrence_id) REFERENCES disease_occurrence(occurrence_id) ON DELETE CASCADE,FOREIGN KEY(symptom_id) REFERENCES symptom(symptom_id) ON DELETE RESTRICT)")
+                c.execute("INSERT INTO occurrence_symptom_cross_ref_old SELECT * FROM occurrence_symptom_cross_ref")
+                c.execute("DROP TABLE occurrence_symptom_cross_ref")
+                c.execute("ALTER TABLE occurrence_symptom_cross_ref_old RENAME TO occurrence_symptom_cross_ref")
+                c.execute("CREATE INDEX index_occurrence_symptom_cross_ref_symptom_id ON occurrence_symptom_cross_ref(symptom_id)")
+                c.execute("CREATE INDEX index_occurrence_symptom_cross_ref_occurrence_id_observed_at ON occurrence_symptom_cross_ref(occurrence_id,observed_at)")
+                c.execute("PRAGMA user_version=14")
+                c.execute("COMMIT")
+            } catch (e: Exception) { c.execute("ROLLBACK"); throw e }
+        }
+        val before = files.read(sourceName)
+        key().use { SealitePreservingConversionBackend().copyAndVerify(files.path(sourceName),files.path(candidateName),it) }
+        // Candidate migrates first; on restart it must be verified, never migrated14→15 a second time.
+        suspend fun openAndValidate(name: String) {
+            driver().use { d ->
+                val db=buildVineshieldDatabase(builder(files.path(name)),d)
+                try { assertEquals("MIGRATION_HASH",db.userDao().getUserById(owner)?.passwordHash) }
+                finally { db.close() }
+            }
+        }
+        openAndValidate(candidateName)
+        for (reference in listOf("migration-reference.db","migration-restart-reference.db")) {
+            key().use { SealitePreservingConversionBackend().copyAndVerify(files.path(sourceName),files.path(reference),it) }
+            openAndValidate(reference)
+            openAndValidate(candidateName)
+            driver().use { d -> d.open(files.path(reference),1).use { expected -> d.open(files.path(candidateName),1).use { candidate ->
+                assertEquals(ContentVerification.Equal,SQLiteMigrationVerifier().compare(expected,candidate,15))
+            } } }
+        }
+        assertContentEquals(before,files.read(sourceName))
     }
 
     private suspend fun fixture(db: VineshieldDatabase, source: Long) {
