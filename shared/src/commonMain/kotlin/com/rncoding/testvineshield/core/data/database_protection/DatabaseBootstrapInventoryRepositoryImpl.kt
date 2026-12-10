@@ -9,9 +9,12 @@ internal object DatabaseProtectionLayout {
     const val ALTERNATE = "vine_shield.db"
     const val CANDIDATE = "vineshield.protected.v1.db"
     const val JOURNAL = "vineshield.protection.v1.state"
+    const val LOCK = "vineshield.protection.v1.lock"
+    const val STAGED = "vineshield.protection.v1.state.next"
+    const val PROVIDER_LOCK = ".vineshield.protected.v1.db.sealite.lock"
     val suffixes = listOf("-wal", "-shm", "-journal")
-    val names = (listOf(SOURCE, ALTERNATE, CANDIDATE).flatMap { base -> listOf(base) + suffixes.map { base + it } } + JOURNAL).toSet()
-    fun relevant(name: String) = name.startsWith("vineshield", ignoreCase = true) || name.startsWith("vine_shield", ignoreCase = true)
+    val names = (listOf(SOURCE, ALTERNATE, CANDIDATE).flatMap { base -> listOf(base) + suffixes.map { base + it } } + listOf(JOURNAL, LOCK, STAGED, PROVIDER_LOCK)).toSet()
+    fun relevant(name: String) = name.trimStart('.').let { it.startsWith("vineshield", ignoreCase = true) || it.startsWith("vine_shield", ignoreCase = true) }
 }
 internal enum class ProbeKind { Missing, Regular, Unavailable }
 internal class FileProbeResult(val kind: ProbeKind, val length: Long = 0, val prefix: ByteArray = byteArrayOf())
@@ -47,7 +50,10 @@ class DatabaseBootstrapInventoryRepositoryImpl internal constructor(
             val alternate = observe(DatabaseProtectionLayout.ALTERNATE)
             val candidate = observe(DatabaseProtectionLayout.CANDIDATE)
             val rawJournal = files.read(DatabaseProtectionLayout.JOURNAL, 97)
-            val journal = when (rawJournal.kind) {
+            val staged = files.read(DatabaseProtectionLayout.STAGED, 0)
+            val lockUnavailable = listOf(DatabaseProtectionLayout.LOCK, DatabaseProtectionLayout.PROVIDER_LOCK)
+                .any { files.read(it, 0).kind == ProbeKind.Unavailable }
+            val journal = if (staged.kind != ProbeKind.Missing) ProtectionJournal.Invalid else when (rawJournal.kind) {
                 ProbeKind.Missing -> ProtectionJournal.Missing
                 ProbeKind.Unavailable -> ProtectionJournal.Invalid
                 ProbeKind.Regular -> if (rawJournal.length != rawJournal.prefix.size.toLong()) ProtectionJournal.Invalid else ProtectionJournalCodec.decode(rawJournal.prefix)
@@ -60,7 +66,7 @@ class DatabaseBootstrapInventoryRepositoryImpl internal constructor(
             val after = files.list()
             return DatabaseBootstrapInventory(source, candidate, alternate, key, journal,
                 (before.names + after.names).filter { DatabaseProtectionLayout.relevant(it) && it !in DatabaseProtectionLayout.names }.toSet(),
-                before.unavailable || after.unavailable || before.names != after.names)
+                before.unavailable || after.unavailable || before.names != after.names || lockUnavailable)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) {
             val bad = DatabaseFileState(DatabaseFileKind.Unavailable)

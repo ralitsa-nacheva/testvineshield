@@ -150,7 +150,7 @@ internal class SealiteQualificationChecks(
         driver().use { d ->
             assertEquals(SealiteError.NOT_ENCRYPTED, Sealite.errorOf(assertFails { d.open(files.path("room-plain.db")).close() }))
         }
-        key().use { Sealite.encryptPlaintext(files.path("room-plain.db"), files.path("room-encrypted.db"), it) }
+        key().use { SealitePreservingConversionBackend().copyAndVerify(files.path("room-plain.db"), files.path("room-encrypted.db"), it) }
         assertContentEquals(beforeBytes, files.read("room-plain.db"))
         driver().use { d -> assertEquals(before, dump(d, "room-encrypted.db"), "All rows/schema/Room metadata/sequences must survive") }
         val protectedBefore = files.read("room-encrypted.db")
