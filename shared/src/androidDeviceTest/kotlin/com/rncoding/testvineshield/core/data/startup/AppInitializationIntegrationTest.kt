@@ -29,7 +29,7 @@ class AppInitializationIntegrationTest {
         database = Room.inMemoryDatabaseBuilder<VineshieldDatabase>(
             InstrumentationRegistry.getInstrumentation().targetContext
         ).setDriver(BundledSQLiteDriver()).build()
-        initializer = DefaultAppInitializer(DiseaseCatalogueSeeder(database))
+        initializer = DefaultAppInitializer { DiseaseCatalogueSeeder(database).seed() }
     }
 
     @After
@@ -44,7 +44,7 @@ class AppInitializationIntegrationTest {
         assertEquals(3, before.size)
         assertTrue(before.all { it.isPredefined && it.diseaseId > 0L })
         // Simulate a new process by creating a new initializer over persisted rows.
-        DefaultAppInitializer(DiseaseCatalogueSeeder(database)).ensureInitialized()
+        DefaultAppInitializer { DiseaseCatalogueSeeder(database).seed() }.ensureInitialized()
         assertEquals(before, database.diseaseDao().observeDiseases().first())
     }
 

@@ -19,7 +19,7 @@ import kotlin.test.assertFalse
 
 class DefaultAppInitializerTest {
     private val seeder = mockk<DiseaseCatalogueSeeder>()
-    private val initializer = DefaultAppInitializer(seeder)
+    private val initializer = DefaultAppInitializer { seeder.seed() }
 
     @Test
     fun successfulInitializationIsReused(): Unit = runBlocking {

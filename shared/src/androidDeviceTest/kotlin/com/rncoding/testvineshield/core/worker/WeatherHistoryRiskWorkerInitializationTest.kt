@@ -102,7 +102,9 @@ class WeatherHistoryRiskWorkerInitializationTest {
             ): ListenableWorker? {
                 if (workerClassName != WeatherHistoryRiskWorker::class.java.name) return null
                 return WeatherHistoryRiskWorker(
-                    appContext, workerParameters, initializer, authorization, refresh
+                    appContext, workerParameters, initializer,
+                    { events += "resolve-authorization"; authorization },
+                    { events += "resolve-refresh"; refresh }
                 )
             }
         }
@@ -128,7 +130,7 @@ class WeatherHistoryRiskWorkerInitializationTest {
         assertFalse(result.isCompleted)
         release.complete(Unit)
         assertEquals(ListenableWorker.Result.success(), result.await())
-        assertEquals(listOf("initialize", "session", "session", "location", "weather", "risk"), events)
+        assertEquals(listOf("initialize", "resolve-authorization", "session", "session", "location", "resolve-refresh", "weather", "risk"), events)
     }
 
     @Test

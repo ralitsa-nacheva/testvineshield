@@ -20,9 +20,9 @@ class WeatherHistoryRiskWorker(
     workerParameters: WorkerParameters,
     private val appInitializer: AppInitializer,
     private val authorizeBackgroundWork:
-    AuthorizeWeatherHistoryBackgroundWorkUseCase,
+    () -> AuthorizeWeatherHistoryBackgroundWorkUseCase,
     private val refreshWeatherHistoryAndEvaluateRisk:
-    RefreshWeatherHistoryAndEvaluateRiskUseCase
+    () -> RefreshWeatherHistoryAndEvaluateRiskUseCase
 ) : CoroutineWorker(appContext, workerParameters) {
 
     override suspend fun doWork(): Result {
@@ -36,6 +36,7 @@ class WeatherHistoryRiskWorker(
         // WorkManager may launch this process without ever opening AppRoot.
         try {
             appInitializer.ensureInitialized()
+            currentCoroutineContext().ensureActive()
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
@@ -53,7 +54,7 @@ class WeatherHistoryRiskWorker(
 
         return try {
             when (
-                val authorization = authorizeBackgroundWork(
+                val authorization = authorizeBackgroundWork()(
                     scheduledUserId = userId,
                     vineyardId = vineyardId
                 )
@@ -69,7 +70,7 @@ class WeatherHistoryRiskWorker(
                     val location = authorization.location
 
                     when (
-                        val refreshResult = refreshWeatherHistoryAndEvaluateRisk(
+                        val refreshResult = refreshWeatherHistoryAndEvaluateRisk()(
                             vineyardId = location.vineyardId,
                             latitude = location.latitude,
                             longitude = location.longitude

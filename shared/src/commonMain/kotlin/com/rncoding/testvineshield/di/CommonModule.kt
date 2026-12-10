@@ -192,7 +192,7 @@ val commonModule =
          */
 
         single<AppInitializer> {
-            DefaultAppInitializer(diseaseCatalogueSeeder = get())
+            DefaultAppInitializer { get<DiseaseCatalogueSeeder>().seed() }
         }
 
         single<AppClock> {

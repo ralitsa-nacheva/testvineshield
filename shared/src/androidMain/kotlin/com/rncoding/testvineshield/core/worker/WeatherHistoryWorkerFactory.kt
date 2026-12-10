@@ -27,12 +27,12 @@ class WeatherHistoryWorkerFactory(
             appContext = appContext,
             workerParameters = workerParameters,
             appInitializer = koin.get(),
-            authorizeBackgroundWork = koin.get<
+            authorizeBackgroundWork = { koin.get<
                     AuthorizeWeatherHistoryBackgroundWorkUseCase
-                    >(),
-            refreshWeatherHistoryAndEvaluateRisk = koin.get<
+                    >() },
+            refreshWeatherHistoryAndEvaluateRisk = { koin.get<
                     RefreshWeatherHistoryAndEvaluateRiskUseCase
-                    >()
+                    >() }
         )
     }
 }
