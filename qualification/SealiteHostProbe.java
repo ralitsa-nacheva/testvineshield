@@ -10,6 +10,17 @@ class SealiteHostProbe {
  static String text(SQLiteConnection c,String sql) { try(SQLiteStatement s=c.prepare(sql)) { require(s.step());return s.getText(0); } }
  static long number(SQLiteConnection c,String sql) { try(SQLiteStatement s=c.prepare(sql)) { require(s.step());return s.getLong(0); } }
  static SealiteKey key(int seed) { byte[] b=new byte[32];for(int i=0;i<32;i++)b[i]=(byte)(seed+i);try{return SealiteKey.Companion.raw(b);}finally{Arrays.fill(b,(byte)0);} }
+ // Send source over stdin: embedded SQL quotes never enter a Windows command-line argument.
+ static void runPython(String python, String source, Path database, String phase) throws Exception {
+  Process process=new ProcessBuilder(python,"-X","utf8","-",database.toString())
+    .redirectOutput(ProcessBuilder.Redirect.INHERIT)
+    .redirectError(ProcessBuilder.Redirect.INHERIT).start();
+  try(var input=process.getOutputStream()) {
+   input.write(source.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  }
+  int exit=process.waitFor();
+  if(exit!=0) throw new AssertionError("Python qualification phase failed: "+phase+" (exit "+exit+")");
+ }
  public static void main(String[] args) throws Exception {
   Path root=Files.createTempDirectory("vineshield-sealite-qualification-");
   Path file=root.resolve("encrypted.db");
@@ -60,7 +71,7 @@ class SealiteHostProbe {
    Path plain=root.resolve("plain.db"), copy=root.resolve("copy.db");
    String py="import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.executescript(\"CREATE TABLE sample(id INTEGER PRIMARY KEY AUTOINCREMENT,value TEXT); INSERT INTO sample(value) VALUES('synthetic'); DELETE FROM sample; INSERT INTO sample(value) VALUES('retained'); CREATE INDEX sample_value ON sample(value); CREATE TRIGGER forbid_delete BEFORE DELETE ON sample BEGIN SELECT RAISE(ABORT,'protected'); END; PRAGMA user_version=15; PRAGMA application_id=123;\"); c.close()";
    String python=args.length==1?args[0]:"python3";
-   require(new ProcessBuilder(python,"-c",py,plain.toString()).inheritIO().start().waitFor()==0);
+   runPython(python,py,plain,"create plaintext fixture");
    byte[] original=Files.readAllBytes(plain);
    try(SealiteDriver d=new SealiteDriver(k)) {
     boolean refused=false;try(SQLiteConnection ignored=d.open(plain.toString())){}catch(Throwable e){require(Sealite.errorOf(e)==SealiteError.NOT_ENCRYPTED);refused=true;}require(refused);
@@ -78,7 +89,7 @@ class SealiteHostProbe {
    require(refused);require(Arrays.equals(destination,Files.readAllBytes(copy)));require(Arrays.equals(original,Files.readAllBytes(plain)));
    System.out.println("PASS plaintext_refusal_export_metadata_sequences_nonoverwrite");
    String read="import sqlite3,sys; c=sqlite3.connect(sys.argv[1]);\ntry: c.execute('SELECT * FROM sqlite_schema').fetchall()\nexcept sqlite3.DatabaseError: sys.exit(0)\nsys.exit(1)";
-   require(new ProcessBuilder(python,"-c",read,copy.toString()).inheritIO().start().waitFor()==0);
+   runPython(python,read,copy,"ordinary SQLite rejection");
    System.out.println("PASS ordinary_sqlite_cannot_read");
    System.out.println("RESULT=HOST_PROBE_PASSED_NOT_ANDROID_OR_IOS_QUALIFICATION");
   } finally {
