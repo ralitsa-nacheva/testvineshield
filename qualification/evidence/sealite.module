@@ -1,0 +1,333 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "io.github.pasichdev",
+    "module": "sealite",
+    "version": "1.0.1",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.8.2"
+    }
+  },
+  "variants": [
+    {
+      "name": "metadataApiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.platform.type": "common"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.sqlite",
+          "module": "sqlite",
+          "version": {
+            "requires": "2.7.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.4.21"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "atomicfu",
+          "version": {
+            "requires": "0.33.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "sealite-metadata-1.0.1.jar",
+          "url": "sealite-1.0.1.jar",
+          "size": 21709,
+          "sha512": "c09c3162f8b393c09b9ce663fbce4ba6e1214d6910e0dfeed6b9945c83651c805d7e895ed2ab2e97d145e03934223391ac793c537e29b12102733683b9755f01",
+          "sha256": "947ec5af0ee9f953c17b4e0d0ace348e2a44c3fb1e0f39e05705088493a065b7",
+          "sha1": "5f23c7d6a87c6ac008859f38c8f16f0aeb4d5258",
+          "md5": "e3d916a6223025ed749a51540cd3679e"
+        }
+      ]
+    },
+    {
+      "name": "metadataSourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.platform.type": "common"
+      },
+      "files": [
+        {
+          "name": "sealite-kotlin-1.0.1-sources.jar",
+          "url": "sealite-1.0.1-sources.jar",
+          "size": 49156,
+          "sha512": "967e6502a92bcf2f641fa4823f7668427aa4bcc4c1a5622857c590a38b2a88df839de070681a3b46c37874486eaf59d87e51260391f16938aee905e9229429f8",
+          "sha256": "e73a2957920d4d65d467c002c60a395ea494160818ee7f6c2c71fc91e1c35aff",
+          "sha1": "237e896c9f1febb4ce3edba9956cf8825b84dc64",
+          "md5": "002643577851942f19821769a451bb8c"
+        }
+      ]
+    },
+    {
+      "name": "androidApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../sealite-android/1.0.1/sealite-android-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-android",
+        "version": "1.0.1"
+      }
+    },
+    {
+      "name": "androidRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../sealite-android/1.0.1/sealite-android-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-android",
+        "version": "1.0.1"
+      }
+    },
+    {
+      "name": "androidSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../sealite-android/1.0.1/sealite-android-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-android",
+        "version": "1.0.1"
+      }
+    },
+    {
+      "name": "iosArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../sealite-iosarm64/1.0.1/sealite-iosarm64-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-iosarm64",
+        "version": "1.0.1"
+      }
+    },
+    {
+      "name": "iosArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../sealite-iosarm64/1.0.1/sealite-iosarm64-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-iosarm64",
+        "version": "1.0.1"
+      }
+    },
+    {
+      "name": "iosArm64MetadataElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../sealite-iosarm64/1.0.1/sealite-iosarm64-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-iosarm64",
+        "version": "1.0.1"
+      }
+    },
+    {
+      "name": "iosSimulatorArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../sealite-iossimulatorarm64/1.0.1/sealite-iossimulatorarm64-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-iossimulatorarm64",
+        "version": "1.0.1"
+      }
+    },
+    {
+      "name": "iosSimulatorArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../sealite-iossimulatorarm64/1.0.1/sealite-iossimulatorarm64-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-iossimulatorarm64",
+        "version": "1.0.1"
+      }
+    },
+    {
+      "name": "iosSimulatorArm64MetadataElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../sealite-iossimulatorarm64/1.0.1/sealite-iossimulatorarm64-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-iossimulatorarm64",
+        "version": "1.0.1"
+      }
+    },
+    {
+      "name": "jvmApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../sealite-jvm/1.0.1/sealite-jvm-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-jvm",
+        "version": "1.0.1"
+      }
+    },
+    {
+      "name": "jvmRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../sealite-jvm/1.0.1/sealite-jvm-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-jvm",
+        "version": "1.0.1"
+      }
+    },
+    {
+      "name": "jvmSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../sealite-jvm/1.0.1/sealite-jvm-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-jvm",
+        "version": "1.0.1"
+      }
+    },
+    {
+      "name": "macosArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "macos_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../sealite-macosarm64/1.0.1/sealite-macosarm64-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-macosarm64",
+        "version": "1.0.1"
+      }
+    },
+    {
+      "name": "macosArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "macos_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../sealite-macosarm64/1.0.1/sealite-macosarm64-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-macosarm64",
+        "version": "1.0.1"
+      }
+    },
+    {
+      "name": "macosArm64MetadataElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "macos_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../sealite-macosarm64/1.0.1/sealite-macosarm64-1.0.1.module",
+        "group": "io.github.pasichdev",
+        "module": "sealite-macosarm64",
+        "version": "1.0.1"
+      }
+    }
+  ]
+}

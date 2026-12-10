@@ -1,0 +1,13 @@
+{
+  "source_archive_url": "https://codeload.github.com/pasichDev/sealite/tar.gz/refs/tags/v1.0.1",
+  "source_archive_sha256": "c37497c7009c03fbb0a8710f72dacaee7745d1cc189e860bd9c223194a9d4d12",
+  "files": {
+    "gradle/libs.versions.toml": "cb71b39d4669996d17073c4488ac19063f6c3de03a38063c14900498a29ce976",
+    "sealite/build.gradle.kts": "5bb7e3bdbb85289f711c2f2b4f4275f88637751f84433ecee04ee8757198b559",
+    "sealite/src/commonMain/kotlin/io/github/pasichdev/sealite/SealiteDriver.kt": "17b022225afc46c1e2abd84bf0c9d9e7cecac48fef019ebdcfdea8f84e3108c0",
+    "sealite/src/commonMain/kotlin/io/github/pasichdev/sealite/SealiteKey.kt": "3648ae3671bf6194acd14b4e8881e4a7a52919964bd99a09b9a7cf9f5eb1ae82",
+    "sealite/src/commonMain/kotlin/io/github/pasichdev/sealite/Sealite.kt": "0fd982bbfee003fcb0d93708c87486652176ab5214db1e34ddb57ab28a159895",
+    "sealite/src/commonMain/kotlin/io/github/pasichdev/sealite/internal/OpenSequence.kt": "4baee4391edbc8cc0bf4476c49e893fa2af69de0ad6e106f6084efd301438ec5"
+  },
+  "scope": "Targeted integration/failure-handling inspection; not an independent security audit"
+}

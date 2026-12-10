@@ -1,0 +1,15 @@
+CIPHER=4.20.0 community
+SQLITE=3.54.1
+CRYPTO=openssl
+CRYPTO_VERSION=OpenSSL 3.5.9 29 Sep 2026
+PASS statements_unicode_nul_blob_null_reset_rollback_integrity
+PASS wal_second_connection
+PASS wrong_key_preserves_source_correct_reopen_missing_probe_no_create
+PASS rekey_success_path
+  File "<string>", line 1
+    import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.executescript(CREATE
+                                                                       ^
+SyntaxError: '(' was never closed
+Exception in thread "main" java.lang.AssertionError: Qualification assertion failed
+	at SealiteHostProbe.require(SealiteHostProbe.java:8)
+	at SealiteHostProbe.main(SealiteHostProbe.java:63)

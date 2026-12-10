@@ -1,0 +1,139 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "url": "../../sealite/1.0.1/sealite-1.0.1.module",
+    "group": "io.github.pasichdev",
+    "module": "sealite",
+    "version": "1.0.1",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.8.2"
+    }
+  },
+  "variants": [
+    {
+      "name": "iosArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.sqlite",
+          "module": "sqlite",
+          "version": {
+            "requires": "2.7.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.4.21"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "atomicfu",
+          "version": {
+            "requires": "0.33.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "sealite-iosArm64Main-1.0.1.klib",
+          "url": "sealite-iosarm64-1.0.1.klib",
+          "size": 91275,
+          "sha512": "b69fa3f2686123d5d774431924c8a39d33018579068a6775765fc8bae59e9abb1f2b8d4dccf5505b42e15e2b7348cb3e15a27175affd88e305c3d3d59ce9d851",
+          "sha256": "f976adaab9073344346458b74bed716b50d241e152e64365dc41874eb78cdba0",
+          "sha1": "28503383b80c8a99a2919bdac3a0ec67dcf0b83d",
+          "md5": "00695cfd272ce17e77e26af4e266fe22"
+        },
+        {
+          "name": "sealite-iosArm64Cinterop-sealiteMain-1.0.1.klib",
+          "url": "sealite-iosarm64-1.0.1-cinterop-sealite.klib",
+          "size": 1206684,
+          "sha512": "83cfb8975ce06dc8fbec0215db93ea7dc62c38058aab59b2dc1828447d1b6787e95148efd10be9d82ba448e5f8eb1eec9d6fef1436b3a779cff87ed437545ce0",
+          "sha256": "b20bf6cabc374ec50599445d679182346bc6c680bd073dc154283f4717535e64",
+          "sha1": "a499808a7f16214b0a4a57128df5a1aa39f2d6bd",
+          "md5": "40a471aadfbfa8e83c6701e8f846cbc4"
+        }
+      ]
+    },
+    {
+      "name": "iosArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "files": [
+        {
+          "name": "sealite-iosarm64-1.0.1-sources.jar",
+          "url": "sealite-iosarm64-1.0.1-sources.jar",
+          "size": 43207,
+          "sha512": "e21eb73e1b53ee94aba0dd764c653a4231bd7b1b71d42636a3556b6509d752ddba1d768a71bd470106dcd7ff9df3af3eb83c2e7da91dd3299a8d96b01b35bb80",
+          "sha256": "d4147648c176e2932f265736e5bd3284e7b505848a726dfe4391583b948ac2bc",
+          "sha1": "69aa379636d00f61b12b162b7e962648114997d0",
+          "md5": "6140a5596ba48e5da5d80762c04e535f"
+        }
+      ]
+    },
+    {
+      "name": "iosArm64MetadataElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.sqlite",
+          "module": "sqlite",
+          "version": {
+            "requires": "2.7.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.4.21"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "atomicfu",
+          "version": {
+            "requires": "0.33.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "sealite-iosarm64-1.0.1-metadata.jar",
+          "url": "sealite-iosarm64-1.0.1-metadata.jar",
+          "size": 165228,
+          "sha512": "84e9523a1e523b02a9a3e5eb94d4412823c4627f24ba03d1ffa803937d4b8bea31ff2d2e07f1cddf4cad3e6cf88473dbfed7ac995b013b2df37a63ad5fe9e38c",
+          "sha256": "b6babfa49bc8fe206be0f99550566aafe2eba14d7aa90177039a385986736187",
+          "sha1": "bc0ca656000a0855f76c346726351527956e8ae0",
+          "md5": "9b36b16b380ab581e104c25ffce0a15a"
+        }
+      ]
+    }
+  ]
+}

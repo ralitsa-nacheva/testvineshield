@@ -1,0 +1,18 @@
+{
+  "sealite-jvm.jar": {
+    "url": "https://repo.maven.apache.org/maven2/io/github/pasichdev/sealite-jvm/1.0.1/sealite-jvm-1.0.1.jar",
+    "sha256": "4dacfaf75e8da28ecddd7c1ac470217a0ddaa6e0b8f316bbaf4b754dbe295fdf"
+  },
+  "kotlin-stdlib.jar": {
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.4.21/kotlin-stdlib-2.4.21.jar",
+    "sha256": "bd8250210584cb659847dce9cda660f8e9906e5def7fbebcea93dc6dcb6a88a3"
+  },
+  "atomicfu-jvm.jar": {
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/atomicfu-jvm/0.33.0/atomicfu-jvm-0.33.0.jar",
+    "sha256": "cdc94bfe4f739a0121860e61977d5c1e6a3d53c21f2471493393ba9e900d394e"
+  },
+  "sqlite-jvm.jar": {
+    "url": "https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-jvm/2.7.1/sqlite-jvm-2.7.1.jar",
+    "sha256": "7a6d8db5ae363d96a4f65c9b6f6b3361b178c41e15a4f06bb2cd59403807474f"
+  }
+}

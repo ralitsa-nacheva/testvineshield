@@ -1,0 +1,84 @@
+{
+  "artifacts": [
+    {
+      "artifact": "sealite-android",
+      "url": "https://repo.maven.apache.org/maven2/io/github/pasichdev/sealite-android/1.0.1/sealite-android-1.0.1.aar",
+      "size": 6035270,
+      "sha256": "c79d273aaffc8cd11168081c06e311bb69983246e7d9676889eeea17f20d610b"
+    },
+    {
+      "artifact": "sealite-iosarm64",
+      "url": "https://repo.maven.apache.org/maven2/io/github/pasichdev/sealite-iosarm64/1.0.1/sealite-iosarm64-1.0.1.klib",
+      "size": 91275,
+      "sha256": "f976adaab9073344346458b74bed716b50d241e152e64365dc41874eb78cdba0"
+    },
+    {
+      "artifact": "sealite-iosarm64",
+      "url": "https://repo.maven.apache.org/maven2/io/github/pasichdev/sealite-iosarm64/1.0.1/sealite-iosarm64-1.0.1-cinterop-sealite.klib",
+      "size": 1206684,
+      "sha256": "b20bf6cabc374ec50599445d679182346bc6c680bd073dc154283f4717535e64"
+    },
+    {
+      "artifact": "sealite-iossimulatorarm64",
+      "url": "https://repo.maven.apache.org/maven2/io/github/pasichdev/sealite-iossimulatorarm64/1.0.1/sealite-iossimulatorarm64-1.0.1.klib",
+      "size": 91341,
+      "sha256": "4bd1d81d7a7cfbd637486a036eb7b2de64dde48c60e9d43e68cb42231224891e"
+    },
+    {
+      "artifact": "sealite-iossimulatorarm64",
+      "url": "https://repo.maven.apache.org/maven2/io/github/pasichdev/sealite-iossimulatorarm64/1.0.1/sealite-iossimulatorarm64-1.0.1-cinterop-sealite.klib",
+      "size": 1215574,
+      "sha256": "9cd8885731dd111f1ec8cc805a66d3e11e4e71cf83fb902cca1dc32e6bcfcf9e"
+    }
+  ],
+  "contents": {
+    "sealite-android-1.0.1.aar": [
+      "jni/arm64-v8a/libsealite_jni.so",
+      "jni/armeabi-v7a/libsealite_jni.so",
+      "jni/x86/libsealite_jni.so",
+      "jni/x86_64/libsealite_jni.so"
+    ],
+    "sealite-android-1.0.1.aar:jni/arm64-v8a/libsealite_jni.so": [
+      "LOAD           0x000000 0x0000000000000000 0x0000000000000000 0x0c9f48 0x0c9f48 R   0x4000",
+      "LOAD           0x0c9f80 0x00000000000cdf80 0x00000000000cdf80 0x2203a0 0x2203a0 R E 0x4000",
+      "LOAD           0x2ea320 0x00000000002f2320 0x00000000002f2320 0x02bf50 0x02cce0 RW  0x4000",
+      "LOAD           0x316270 0x0000000000322270 0x0000000000322270 0x004590 0x005fe0 RW  0x4000"
+    ],
+    "sealite-android-1.0.1.aar:jni/armeabi-v7a/libsealite_jni.so": [
+      "LOAD           0x000000 0x00000000 0x00000000 0x4e09a 0x4e09a R   0x4000",
+      "LOAD           0x04e0c0 0x000520c0 0x000520c0 0x246b00 0x246b00 R E 0x4000",
+      "LOAD           0x294bc0 0x0029cbc0 0x0029cbc0 0x182a0 0x18440 RW  0x4000",
+      "LOAD           0x2ace60 0x002b8e60 0x002b8e60 0x025dc 0x038f0 RW  0x4000"
+    ],
+    "sealite-android-1.0.1.aar:jni/x86/libsealite_jni.so": [
+      "LOAD           0x000000 0x00000000 0x00000000 0xc0ce4 0xc0ce4 R   0x4000",
+      "LOAD           0x0c0d00 0x000c4d00 0x000c4d00 0x230090 0x230090 R E 0x4000",
+      "LOAD           0x2f0d90 0x002f8d90 0x002f8d90 0x194e0 0x1a270 RW  0x4000",
+      "LOAD           0x30a270 0x00316270 0x00316270 0x025d8 0x04980 RW  0x4000"
+    ],
+    "sealite-android-1.0.1.aar:jni/x86_64/libsealite_jni.so": [
+      "LOAD           0x000000 0x0000000000000000 0x0000000000000000 0x0c2ff4 0x0c2ff4 R   0x4000",
+      "LOAD           0x0c3000 0x00000000000c7000 0x00000000000c7000 0x3048f0 0x3048f0 R E 0x4000",
+      "LOAD           0x3c78f0 0x00000000003cf8f0 0x00000000003cf8f0 0x02e868 0x02f710 RW  0x4000",
+      "LOAD           0x3f6160 0x0000000000402160 0x0000000000402160 0x004a90 0x00650c RW  0x4000"
+    ],
+    "sealite-iosarm64-1.0.1.klib": [
+      "default/manifest"
+    ],
+    "sealite-iosarm64-1.0.1.klib:default/manifest": "abi_version=2.4.0\nbuiltins_platform=NATIVE\ncompiler_version=2.4.21\ndepends=androidx.annotation\\:annotation androidx.sqlite\\:sqlite io.github.pasichdev\\:sealite-cinterop-sealite org.jetbrains.kotlin.native.platform.posix org.jetbrains.kotlinx\\:atomicfu org.jetbrains.kotlinx\\:atomicfu-cinterop-interop stdlib\nir_signature_versions=1,2\nlanguage_features=+ExportKDocDocumentationToKlib +MultiPlatformProjects\nmetadata_version=2.4.0\nnative_targets=ios_arm64\nshort_name=sealite\nunique_name=io.github.pasichdev\\:sealite\n",
+    "sealite-iosarm64-1.0.1-cinterop-sealite.klib": [
+      "default/manifest",
+      "default/targets/ios_arm64/included/libsealite.a"
+    ],
+    "sealite-iosarm64-1.0.1-cinterop-sealite.klib:default/manifest": "abi_version=2.4.0\nbuiltins_platform=NATIVE\ncompilerOpts=-DSQLITE_HAS_CODEC\ncompiler_version=2.4.21\ndepends=org.jetbrains.kotlin.native.platform.posix stdlib\nexportForwardDeclarations=cnames.structs.sqlite3 cnames.structs.sqlite3_mutex cnames.structs.sqlite3_api_routines cnames.structs.sqlite3_stmt cnames.structs.sqlite3_value cnames.structs.sqlite3_context cnames.structs.sqlite3_blob cnames.structs.sqlite3_str cnames.structs.sqlite3_pcache cnames.structs.sqlite3_backup cnames.structs.Fts5Context cnames.structs.Fts5Tokenizer\nheaders=sealite_rename.h sqlite3.h\nincludedForwardDeclarations=cnames.structs.sqlite3 cnames.structs.sqlite3_mutex cnames.structs.sqlite3_api_routines cnames.structs.sqlite3_stmt cnames.structs.sqlite3_value cnames.structs.sqlite3_context cnames.structs.sqlite3_blob cnames.structs.sqlite3_str cnames.structs.sqlite3_pcache cnames.structs.sqlite3_backup cnames.structs.Fts5Context cnames.structs.Fts5Tokenizer\nincludedHeaders=855273a047df90f97cb5137018b240bbd9358ce9b7a206c3bc094a7cf2e321af e36eb6ed4de77e56a633866a8f84ed339785662d0cf79cf099f420b638bf28ec\ninterop=true\nir_provider=kotlin.native.cinterop\nir_signature_versions=1,2\nlinkerOpts=-framework Security -framework CoreFoundation\nmetadata_version=2.4.0\nnative_targets=ios_arm64\nnoStringConversion=sealite_sqlite3_prepare sealite_sqlite3_prepare_v2 sealite_sqlite3_prepare_v3 sealite_sqlite3_prepare16 sealite_sqlite3_prepare16_v2 sealite_sqlite3_prepare16_v3 sqlite3_prepare_v2 sqlite3_prepare_v3\npackage=io.github.pasichdev.sealite.cinterop\nunique_name=io.github.pasichdev\\:sealite-cinterop-sealite\n",
+    "sealite-iossimulatorarm64-1.0.1.klib": [
+      "default/manifest"
+    ],
+    "sealite-iossimulatorarm64-1.0.1.klib:default/manifest": "abi_version=2.4.0\nbuiltins_platform=NATIVE\ncompiler_version=2.4.21\ndepends=androidx.annotation\\:annotation androidx.sqlite\\:sqlite io.github.pasichdev\\:sealite-cinterop-sealite org.jetbrains.kotlin.native.platform.posix org.jetbrains.kotlinx\\:atomicfu org.jetbrains.kotlinx\\:atomicfu-cinterop-interop stdlib\nir_signature_versions=1,2\nlanguage_features=+ExportKDocDocumentationToKlib +MultiPlatformProjects\nmetadata_version=2.4.0\nnative_targets=ios_simulator_arm64\nshort_name=sealite\nunique_name=io.github.pasichdev\\:sealite\n",
+    "sealite-iossimulatorarm64-1.0.1-cinterop-sealite.klib": [
+      "default/manifest",
+      "default/targets/ios_simulator_arm64/included/libsealite.a"
+    ],
+    "sealite-iossimulatorarm64-1.0.1-cinterop-sealite.klib:default/manifest": "abi_version=2.4.0\nbuiltins_platform=NATIVE\ncompilerOpts=-DSQLITE_HAS_CODEC\ncompiler_version=2.4.21\ndepends=org.jetbrains.kotlin.native.platform.posix stdlib\nexportForwardDeclarations=cnames.structs.sqlite3 cnames.structs.sqlite3_mutex cnames.structs.sqlite3_api_routines cnames.structs.sqlite3_stmt cnames.structs.sqlite3_value cnames.structs.sqlite3_context cnames.structs.sqlite3_blob cnames.structs.sqlite3_str cnames.structs.sqlite3_pcache cnames.structs.sqlite3_backup cnames.structs.Fts5Context cnames.structs.Fts5Tokenizer\nheaders=sealite_rename.h sqlite3.h\nincludedForwardDeclarations=cnames.structs.sqlite3 cnames.structs.sqlite3_mutex cnames.structs.sqlite3_api_routines cnames.structs.sqlite3_stmt cnames.structs.sqlite3_value cnames.structs.sqlite3_context cnames.structs.sqlite3_blob cnames.structs.sqlite3_str cnames.structs.sqlite3_pcache cnames.structs.sqlite3_backup cnames.structs.Fts5Context cnames.structs.Fts5Tokenizer\nincludedHeaders=855273a047df90f97cb5137018b240bbd9358ce9b7a206c3bc094a7cf2e321af e36eb6ed4de77e56a633866a8f84ed339785662d0cf79cf099f420b638bf28ec\ninterop=true\nir_provider=kotlin.native.cinterop\nir_signature_versions=1,2\nlinkerOpts=-framework Security -framework CoreFoundation\nmetadata_version=2.4.0\nnative_targets=ios_simulator_arm64\nnoStringConversion=sealite_sqlite3_prepare sealite_sqlite3_prepare_v2 sealite_sqlite3_prepare_v3 sealite_sqlite3_prepare16 sealite_sqlite3_prepare16_v2 sealite_sqlite3_prepare16_v3 sqlite3_prepare_v2 sqlite3_prepare_v3\npackage=io.github.pasichdev.sealite.cinterop\nunique_name=io.github.pasichdev\\:sealite-cinterop-sealite\n"
+  }
+}

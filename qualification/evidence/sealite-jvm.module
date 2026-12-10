@@ -1,0 +1,123 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "url": "../../sealite/1.0.1/sealite-1.0.1.module",
+    "group": "io.github.pasichdev",
+    "module": "sealite",
+    "version": "1.0.1",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.8.2"
+    }
+  },
+  "variants": [
+    {
+      "name": "jvmApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.sqlite",
+          "module": "sqlite",
+          "version": {
+            "requires": "2.7.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.4.21"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "sealite-jvm-1.0.1.jar",
+          "url": "sealite-jvm-1.0.1.jar",
+          "size": 7156829,
+          "sha512": "7b6e215a69e2761659c5611857d2c48bee6bfd8bba84e77582bafa01984180065a4d6837747147b180455b0e72e787d45553d88c9f6d72d77a9d6db6bd694dae",
+          "sha256": "4dacfaf75e8da28ecddd7c1ac470217a0ddaa6e0b8f316bbaf4b754dbe295fdf",
+          "sha1": "0222719a87223b1d608b9c93745ec3666ee847bd",
+          "md5": "1c2b893028c9e608e25daf18746c64cb"
+        }
+      ]
+    },
+    {
+      "name": "jvmRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.sqlite",
+          "module": "sqlite",
+          "version": {
+            "requires": "2.7.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.4.21"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "atomicfu",
+          "version": {
+            "requires": "0.33.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "sealite-jvm-1.0.1.jar",
+          "url": "sealite-jvm-1.0.1.jar",
+          "size": 7156829,
+          "sha512": "7b6e215a69e2761659c5611857d2c48bee6bfd8bba84e77582bafa01984180065a4d6837747147b180455b0e72e787d45553d88c9f6d72d77a9d6db6bd694dae",
+          "sha256": "4dacfaf75e8da28ecddd7c1ac470217a0ddaa6e0b8f316bbaf4b754dbe295fdf",
+          "sha1": "0222719a87223b1d608b9c93745ec3666ee847bd",
+          "md5": "1c2b893028c9e608e25daf18746c64cb"
+        }
+      ]
+    },
+    {
+      "name": "jvmSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "files": [
+        {
+          "name": "sealite-jvm-1.0.1-sources.jar",
+          "url": "sealite-jvm-1.0.1-sources.jar",
+          "size": 45034,
+          "sha512": "525b1a9ee125ae3099fd89f9682fadc302d5f1ae7e6cdc48085ebe9fafc9d6a754279aeb2b68e1254eb447a757bc566faf7a01dcd1c1452a5bc74bd7c1d28c92",
+          "sha256": "e4f31a0582a80e9880b257a25ffb22938f60e05b48d60bdb70c036cc144bcc2a",
+          "sha1": "f53bf3a2a428b806caf483511fd00e90fbc56fca",
+          "md5": "6f3559d48e4fb4bb06ef74ce7b710f8c"
+        }
+      ]
+    }
+  ]
+}
