@@ -12,8 +12,10 @@ internal object DatabaseProtectionLayout {
     const val LOCK = "vineshield.protection.v1.lock"
     const val STAGED = "vineshield.protection.v1.state.next"
     const val PROVIDER_LOCK = ".vineshield.protected.v1.db.sealite.lock"
+    val REFERENCES = listOf("vineshield.verification.v1.db", "vineshield.verification.retry.v1.db")
+    val REFERENCE_LOCKS = REFERENCES.map { ".$it.sealite.lock" }
     val suffixes = listOf("-wal", "-shm", "-journal")
-    val names = (listOf(SOURCE, ALTERNATE, CANDIDATE).flatMap { base -> listOf(base) + suffixes.map { base + it } } + listOf(JOURNAL, LOCK, STAGED, PROVIDER_LOCK)).toSet()
+    val names = ((listOf(SOURCE, ALTERNATE, CANDIDATE) + REFERENCES).flatMap { base -> listOf(base) + suffixes.map { base + it } } + listOf(JOURNAL, LOCK, STAGED, PROVIDER_LOCK) + REFERENCE_LOCKS).toSet()
     fun relevant(name: String) = name.trimStart('.').let { it.startsWith("vineshield", ignoreCase = true) || it.startsWith("vine_shield", ignoreCase = true) }
 }
 internal enum class ProbeKind { Missing, Regular, Unavailable }
@@ -51,7 +53,7 @@ class DatabaseBootstrapInventoryRepositoryImpl internal constructor(
             val candidate = observe(DatabaseProtectionLayout.CANDIDATE)
             val rawJournal = files.read(DatabaseProtectionLayout.JOURNAL, 97)
             val staged = files.read(DatabaseProtectionLayout.STAGED, 0)
-            val lockUnavailable = listOf(DatabaseProtectionLayout.LOCK, DatabaseProtectionLayout.PROVIDER_LOCK)
+            val lockUnavailable = (listOf(DatabaseProtectionLayout.LOCK, DatabaseProtectionLayout.PROVIDER_LOCK) + DatabaseProtectionLayout.REFERENCE_LOCKS)
                 .any { files.read(it, 0).kind == ProbeKind.Unavailable }
             val journal = if (staged.kind != ProbeKind.Missing) ProtectionJournal.Invalid else when (rawJournal.kind) {
                 ProbeKind.Missing -> ProtectionJournal.Missing
@@ -63,10 +65,16 @@ class DatabaseBootstrapInventoryRepositoryImpl internal constructor(
                 DatabaseKeyLoadResult.Unavailable -> DatabaseKeyPresence.Unavailable
                 is DatabaseKeyLoadResult.Available -> { loaded.key.close(); DatabaseKeyPresence.Available }
             }
+            val references = DatabaseProtectionLayout.REFERENCES.mapIndexed { index, name ->
+                    val state = observe(name)
+                    if (files.read(DatabaseProtectionLayout.REFERENCE_LOCKS[index], 0).kind != ProbeKind.Missing)
+                        state.copy(sidecars = state.sidecars + "provider-lock") else state
+                }
             val after = files.list()
             return DatabaseBootstrapInventory(source, candidate, alternate, key, journal,
                 (before.names + after.names).filter { DatabaseProtectionLayout.relevant(it) && it !in DatabaseProtectionLayout.names }.toSet(),
-                before.unavailable || after.unavailable || before.names != after.names || lockUnavailable)
+                before.unavailable || after.unavailable || before.names != after.names || lockUnavailable,
+                references = references)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) {
             val bad = DatabaseFileState(DatabaseFileKind.Unavailable)

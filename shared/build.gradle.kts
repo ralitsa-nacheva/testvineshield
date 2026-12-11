@@ -112,7 +112,12 @@ kotlin {
 
             // Room
             implementation(libs.androidx.room.runtime)
-            implementation(libs.sqlite.bundled)
+            // P06H: promote exactly the graph already used by native qualification.
+            implementation("io.github.pasichdev:sealite:1.0.1") { version { strictly("1.0.1") } }
+            implementation("androidx.sqlite:sqlite:2.7.1") { version { strictly("2.7.1") } }
+            implementation("androidx.sqlite:sqlite-bundled:2.7.1") { version { strictly("2.7.1") } }
+            implementation("org.jetbrains.kotlinx:atomicfu:0.33.0") { version { strictly("0.33.0") } }
+            implementation("org.jetbrains.kotlin:kotlin-stdlib:2.4.21") { version { strictly("2.4.21") } }
 
             // Koin
             implementation(libs.koin.compose)
@@ -208,7 +213,7 @@ kotlin {
     }
 }
 
-// P06A is opt-in. No Sealite dependency or qualification source enters the normal build.
+// Qualification test sources stay opt-in. P06H production adapter uses the same pinned graph.
 if (providers.gradleProperty("sealiteQualification").orNull == "true") {
     kotlin.sourceSets {
         fun org.jetbrains.kotlin.gradle.plugin.KotlinSourceSet.qualifySealite() {

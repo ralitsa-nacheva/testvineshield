@@ -20,14 +20,15 @@ data class DatabaseBootstrapInventory(
     val key: DatabaseKeyPresence,
     val journal: ProtectionJournal,
     val unrecognizedFiles: Set<String> = emptySet(),
-    val storageUnavailable: Boolean = false
+    val storageUnavailable: Boolean = false,
+    val references: List<DatabaseFileState> = emptyList()
 )
 
 enum class DatabaseRecoveryReason {
     StorageUnavailable, AlternateDatabasePath, UnrecognizedFiles, InvalidJournal,
     KeyUnavailable, MissingKey, OrphanKey, UntrackedCandidate, UnknownSourceFormat,
     EmptySource, OrphanSourceSidecars, SourceMismatch, PlaintextCandidate,
-    MissingCandidate, CleanupStateMismatch
+    MissingCandidate, CleanupStateMismatch, UntrackedReferences, PlaintextReference
 }
 
 /** Recommendations only: no step is an instruction to bypass native validation or mutate files. */
