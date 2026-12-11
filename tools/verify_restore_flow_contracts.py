@@ -15,7 +15,7 @@ ANDROID=text(BASE/'androidMain/kotlin/com/rncoding/testvineshield/core/presentat
 IOS=text(BASE/'iosMain/kotlin/com/rncoding/testvineshield/core/presentation/backup/BackupDocumentReader.ios.kt')
 class Contracts(unittest.TestCase):
  def test_engine_and_archive_contracts_are_unchanged(self):
-  # Only these two exact variants of BackupImportValidation.kt were reviewed.
+  # Reviewed baselines plus P06G immutable Json-format reuse; all validation flags/branches retained.
   # The second removes redundant serialization imports plus one blank-line change.
   # Do not replace this with an arbitrary locally computed checksum or blanket filtering.
   expected_hashes={'data/backup/BackupRestoreEngineImpl.kt': '361f49c33500a46789fb41f78cebc9232dcc9cd7fe4bae8898edcc93946e33b4', 'data/backup/BackupImportValidation.kt': '35c98f4f83a211596f817131c1181fb1a5950e55456252803bf1ebaf0d561cb9', 'data/backup/BackupImportFields.kt': '2b7d92b2251b57093d3cfc07e7f3007da9c28d611fc6c236974c4c3773927365', 'data/backup/BackupPayloadCodec.kt': '93ac204bff903509d13da4c1586345d471ee838bcf1e5bc402065c2f422b34f3', 'data/backup/BackupTablePolicy.kt': '32760a9babc3477838145998a505326cd87593d370b8d6a463c5149c18c1fdaa', 'data/backup/LegacyBackupTablePolicyV1.kt': 'aeb826e132fa7d2a757bbabd0a971d714459de41aea409324e5f6723f1dac81c', 'data/backup/LegacyBackupTablePolicyV2.kt': 'e533b1c87b8ba1862350a793d326586efc852c3ab4022c732901e3452c00a7c8', 'domain/backup/BackupRestoreEngine.kt': '267fe0803ef6745ec4e7db9a2ac4fc3d482f02482768b2290c1bf82f5b0de6eb', 'data/local/database/VineshieldDatabase.kt': '4d126de84fc669df95c95ea18d9b7d01d2c820d753bfd76aa363c65127e9bc88'}
@@ -23,8 +23,10 @@ class Contracts(unittest.TestCase):
    accepted={digest}
    if relative=='data/backup/BackupImportValidation.kt':
     accepted.add('ffd3c28f234e18174bf6a45f315aed9bd224b469acfdeed97bef24500992dab1')
+    accepted.add('4becc23e5dbc28c43b5b0f82bfcf2f785dcd03d5dfec1f425c7ffe8f6a6bbb0b') # P06G reviewed Json reuse only
+    accepted.add('628a06a3e7f67c3f1e62172a7a99247b155967ddb22793e3374a1b20bbfb5dcd') # P06G1 reviewed: two unused imports removed, blank line only
    actual=hashlib.sha256(text(CORE/relative).encode('utf-8')).hexdigest()
-   self.assertIn(actual,accepted,f'{relative}: source differs from both reviewed baselines; inspect the diff before changing the verifier.')
+   self.assertIn(actual,accepted,f'{relative}: source differs from reviewed baselines; inspect the diff before changing the verifier.')
  def test_navigation_persists_only_a_registered_route(self):
   route=text(CORE/'presentation/navigation/AppRoute.kt')
   self.assertRegex(route,r'@Serializable\s+data object RestoreRoute : AppRoute')

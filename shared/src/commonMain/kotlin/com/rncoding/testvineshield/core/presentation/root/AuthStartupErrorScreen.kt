@@ -66,7 +66,7 @@ fun AuthStartupErrorScreen(
             confirmButton = {
                 TextButton(enabled = !isBusy, onClick = userAction {
                     confirmDiscard = false
-                    onDiscardSession?.invoke()
+                    onDiscardSession.invoke()
                 }) { Text(stringResource(Res.string.session_recovery_action)) }
             },
             dismissButton = {

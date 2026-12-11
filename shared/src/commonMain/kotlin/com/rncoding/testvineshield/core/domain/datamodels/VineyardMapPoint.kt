@@ -1,6 +1,7 @@
 package com.rncoding.testvineshield.core.domain.datamodels
 
 /** Map renderers may expose repeated-world longitudes. Normalize only that representation. */
+@ConsistentCopyVisibility
 data class VineyardMapPoint private constructor(val latitude: Double,val longitude: Double) {
     companion object {
         fun from(latitude: Double,longitude: Double): VineyardMapPoint? {

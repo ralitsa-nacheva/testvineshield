@@ -3,7 +3,8 @@ package com.rncoding.testvineshield.di
 import com.rncoding.testvineshield.core.data.local.database.DatabaseFactory
 import com.rncoding.testvineshield.core.data.local.database.IosDatabaseFactory
 import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabase
-import com.rncoding.testvineshield.core.data.local.database.buildVineshieldDatabase
+import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabaseProvider
+import com.rncoding.testvineshield.core.data.local.database.createVineshieldDatabaseProvider
 import com.rncoding.testvineshield.core.data.remote.HttpClientFactory
 import com.rncoding.testvineshield.core.data.remote.IosHttpClientFactory
 import com.rncoding.testvineshield.core.data.security.IosLocalAuthenticator
@@ -32,11 +33,10 @@ val iosModule =
             IosDatabaseFactory()
         }
 
-        single<VineshieldDatabase> {
-            buildVineshieldDatabase(
-                builder = get<DatabaseFactory>().create()
-            )
+        single<VineshieldDatabaseProvider> {
+            createVineshieldDatabaseProvider(get<DatabaseFactory>())
         }
+        single<VineshieldDatabase> { get<VineshieldDatabaseProvider>().requireReady() }
 
         /*
          * Networking

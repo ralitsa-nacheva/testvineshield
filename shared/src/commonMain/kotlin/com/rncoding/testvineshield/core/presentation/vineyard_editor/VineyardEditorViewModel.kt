@@ -210,15 +210,6 @@ class VineyardEditorViewModel(
                     }
                 }
 
-                else -> {
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            loadError =
-                                com.rncoding.testvineshield.core.domain.error.UnexpectedError()
-                        )
-                    }
-                }
             }
         }
     }
@@ -349,9 +340,6 @@ class VineyardEditorViewModel(
                 )
             }
 
-            else -> {
-                handleUnexpectedSaveError()
-            }
         }
     }
 
@@ -386,9 +374,6 @@ class VineyardEditorViewModel(
                 )
             }
 
-            else -> {
-                handleUnexpectedSaveError()
-            }
         }
     }
 
@@ -415,19 +400,6 @@ class VineyardEditorViewModel(
         }
     }
 
-    private suspend fun handleUnexpectedSaveError() {
-        _state.update {
-            it.copy(
-                isSaving = false
-            )
-        }
-
-        _events.send(
-            VineyardEditorEvent.ShowSnackbar(
-                error = com.rncoding.testvineshield.core.domain.error.UnexpectedError()
-            )
-        )
-    }
 
     private fun clearErrors() {
         _state.update {

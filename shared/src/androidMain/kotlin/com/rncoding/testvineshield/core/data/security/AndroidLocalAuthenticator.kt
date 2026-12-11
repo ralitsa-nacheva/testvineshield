@@ -151,18 +151,19 @@ class AndroidLocalAuthenticator(
                     }
                 )
                 prompt = currentPrompt
-                lifecycleGuard = AndroidAuthenticationLifecycleGuard(
+                val currentGuard = AndroidAuthenticationLifecycleGuard(
                     activity.lifecycle,
                     cancelOnStop = method == LocalUnlockMethod.Biometric
                 ) {
                     finish(Result.Error(SecurityError.AuthenticationCancelled))
                     currentPrompt.cancelAuthentication()
                 }
+                lifecycleGuard = currentGuard
                 continuation.invokeOnCancellation {
                     val cancelOnMain = Runnable {
                         // Ignore delayed cleanup after this attempt's finally already ran.
                         if (sessionOpen) {
-                            lifecycleGuard?.dispose()
+                            currentGuard.dispose()
                             currentPrompt.cancelAuthentication()
                         }
                     }

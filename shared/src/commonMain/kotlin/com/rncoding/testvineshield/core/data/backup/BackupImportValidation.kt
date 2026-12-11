@@ -27,6 +27,7 @@ internal fun ImportRow.builtIn() = getValue("is_predefined") == BackupValue.Inte
 
 /** Runs only after authenticated decryption and bounded JSON parsing. No archive SQL is accepted. */
 internal object BackupImportValidation {
+    private val archivedJson = Json { allowSpecialFloatingPointValues = true }
     fun validate(snapshot: OwnedBackupSnapshot, check: () -> Unit = {}): ValidatedBackupImport {
         BackupSnapshotValidation.validate(snapshot, check)
         val legacy = snapshot.payloadVersion == 1
@@ -166,7 +167,7 @@ internal object BackupImportValidation {
             "weather_history_archive" -> {
                 importCheck(row.long("row_version") == 1L); nonnegative("archived_at")
                 boundedJson(row.text("row_json"), archived=true)
-                val historical = Json { allowSpecialFloatingPointValues=true }.decodeFromString<com.rncoding.testvineshield.core.data.local.database.entities.WeatherHistoryEntity>(row.text("row_json"))
+                val historical = archivedJson.decodeFromString<com.rncoding.testvineshield.core.data.local.database.entities.WeatherHistoryEntity>(row.text("row_json"))
                 importCheck(historical.weatherId==row.long("weather_id") && historical.vineyardId==row.long("vineyard_id"))
             }
         }
@@ -254,6 +255,6 @@ internal object BackupImportValidation {
             else -> i++
         }
         importCheck(frames.isEmpty())
-        importCheck(Json { allowSpecialFloatingPointValues=archived }.parseToJsonElement(text) is JsonObject)
+        importCheck((if (archived) archivedJson else Json).parseToJsonElement(text) is JsonObject)
     }
 }

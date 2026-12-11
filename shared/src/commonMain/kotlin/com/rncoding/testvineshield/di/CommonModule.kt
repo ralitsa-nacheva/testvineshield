@@ -176,6 +176,7 @@ import com.rncoding.testvineshield.core.domain.usecases.harvest.UpdateHarvestUse
 import com.rncoding.testvineshield.core.domain.usecases.harvest.DeleteHarvestUseCase
 import com.rncoding.testvineshield.core.domain.validation.DiseaseValidator
 
+import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabaseProvider
 import com.rncoding.testvineshield.core.data.startup.DefaultAppInitializer
 import com.rncoding.testvineshield.core.domain.startup.AppInitializer
 import com.rncoding.testvineshield.core.presentation.root.AppStartupViewModel
@@ -192,7 +193,10 @@ val commonModule =
          */
 
         single<AppInitializer> {
-            DefaultAppInitializer { get<DiseaseCatalogueSeeder>().seed() }
+            DefaultAppInitializer {
+                get<VineshieldDatabaseProvider>().initialize()
+                get<DiseaseCatalogueSeeder>().seed()
+            }
         }
 
         single<AppClock> {

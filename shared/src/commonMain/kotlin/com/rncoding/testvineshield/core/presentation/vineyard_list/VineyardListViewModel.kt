@@ -133,7 +133,6 @@ class VineyardListViewModel(
                     )
                 }
 
-                else -> Unit
             }
         }
     }

@@ -121,7 +121,7 @@ internal fun AdaptiveVineShieldScaffold(
                     Box(Modifier.width(320.dp).fillMaxHeight()) { leadingPane() }
                     VerticalDivider()
                 }
-                if (showBlockPane && middlePane != null) {
+                if (showBlockPane) {
                     Box(Modifier.width(280.dp).fillMaxHeight()) { middlePane() }
                     VerticalDivider()
                 }

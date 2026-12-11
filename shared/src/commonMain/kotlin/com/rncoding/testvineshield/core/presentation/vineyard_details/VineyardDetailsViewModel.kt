@@ -116,20 +116,6 @@ class VineyardDetailsViewModel(
                     )
                 }
 
-                else -> {
-                    _state.update {
-                        it.copy(
-                            isDeleting = false,
-                            showDeleteConfirmation = false
-                        )
-                    }
-
-                    _events.send(
-                        VineyardDetailsEvent.ShowSnackbar(
-                            com.rncoding.testvineshield.core.domain.error.UnexpectedError()
-                        )
-                    )
-                }
             }
         }
     }
