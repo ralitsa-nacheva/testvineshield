@@ -1,6 +1,8 @@
 package com.rncoding.testvineshield.core.data.database_protection
 
+import androidx.room.useReaderConnection
 import androidx.room.RoomDatabase
+import com.rncoding.testvineshield.core.data.local.database.scopedProtectedRoom
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabase
@@ -60,5 +62,38 @@ internal class NativeProtectionSessionChecks(
         assertFailsWith<IllegalStateException> { expired.keys.createCandidate() }
         assertFailsWith<IllegalStateException> { expired.inspect() }
         assertEquals(0,keys.created)
+    }
+
+    suspend fun protectedPoolStaysUsableUntilScopeEnds() {
+        seed();val keys=Keys()
+        val lifecycle=scopedProtectedRoom(access(keys),storage.path(ProtectionDatabaseFile.Candidate),builder)
+        val expired=lifecycle.withDatabase { handle ->
+            val database=handle.requireOpen().database
+            repeat(2) {
+                database.useReaderConnection { c -> c.usePrepared("SELECT count(*) FROM user") {
+                    assertTrue(it.step());assertEquals(2L,it.getLong(0))
+                } }
+            }
+            handle
+        }
+        assertFailsWith<IllegalStateException> { expired.requireOpen() }
+        assertEquals(1,keys.created)
+        assertEquals(ProbeKind.Regular,storage.probe.read(DatabaseProtectionLayout.SOURCE,0).kind)
+    }
+    suspend fun freshProtectedPoolCanWriteWithoutPlaintextOriginal() {
+        val keys=Keys()
+        val lifecycle=scopedProtectedRoom(access(keys),storage.path(ProtectionDatabaseFile.Candidate),builder)
+        lifecycle.withDatabase { handle ->
+            handle.requireOpen().database.userDao().insertUser(
+                com.rncoding.testvineshield.core.data.local.database.entities.UserEntity(
+                    email="scoped@example.invalid",passwordHash="HASH",passwordSalt="SALT"))
+        }
+        // Reopening an Active journal verifies current protected state, not the old empty reference.
+        lifecycle.withDatabase { handle ->
+            handle.requireOpen().database.useReaderConnection { c -> c.usePrepared("SELECT count(*) FROM user") {
+                assertTrue(it.step());assertEquals(1L,it.getLong(0))
+            } }
+        }
+        assertFalse(storage.hasFootprint(ProtectionDatabaseFile.Source));assertEquals(1,keys.created)
     }
 }

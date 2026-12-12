@@ -25,4 +25,6 @@ class NativeProtectionSessionIosTest {
     @Test fun schemaDriftStopsBeforeIntentAndKey()=fixture { it.schemaDriftStopsBeforeIntentAndKey() }
     @Test fun unsupportedVersionStopsBeforeIntentAndKey()=fixture { it.unsupportedVersionStopsBeforeIntentAndKey() }
     @Test fun escapedSessionAndKeyProxyExpire()=fixture { it.escapedSessionAndKeyProxyExpire() }
+    @Test fun protectedPoolStaysUsableUntilScopeEnds()=fixture { it.protectedPoolStaysUsableUntilScopeEnds() }
+    @Test fun freshProtectedPoolCanWriteWithoutPlaintextOriginal()=fixture { it.freshProtectedPoolCanWriteWithoutPlaintextOriginal() }
 }

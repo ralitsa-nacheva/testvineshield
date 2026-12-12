@@ -68,7 +68,7 @@ internal class DatabaseProtectionCoordinator(private val exclusive: DatabaseProt
     } catch (cancelled: CancellationException) { throw cancelled }
     catch (_: Exception) { DatabaseProtectionOutcome.Stopped(BootstrapStop.OperationFailed) }
 
-    private suspend fun advance(session: DatabaseProtectionSession): DatabaseProtectionOutcome {
+    internal suspend fun advance(session: DatabaseProtectionSession): DatabaseProtectionOutcome {
         // Bound repeated observations even if a faulty adapter reports no durable progress.
         var previous: DatabaseBootstrapInventory? = null
         repeat(16) {
