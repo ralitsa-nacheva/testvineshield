@@ -14,8 +14,11 @@ internal object DatabaseProtectionLayout {
     const val PROVIDER_LOCK = ".vineshield.protected.v1.db.sealite.lock"
     val REFERENCES = listOf("vineshield.verification.v1.db", "vineshield.verification.retry.v1.db")
     val REFERENCE_LOCKS = REFERENCES.map { ".$it.sealite.lock" }
+    // Room 2.8 keeps an empty advisory .lck file after closing its initialization lock.
+    // Exact paths only; presence is not evidence that ordinary Room writers are quiesced.
+    val ROOM_LOCKS = (listOf(SOURCE, CANDIDATE) + REFERENCES).map { "$it.lck" }
     val suffixes = listOf("-wal", "-shm", "-journal")
-    val names = ((listOf(SOURCE, ALTERNATE, CANDIDATE) + REFERENCES).flatMap { base -> listOf(base) + suffixes.map { base + it } } + listOf(JOURNAL, LOCK, STAGED, PROVIDER_LOCK) + REFERENCE_LOCKS).toSet()
+    val names = ((listOf(SOURCE, ALTERNATE, CANDIDATE) + REFERENCES).flatMap { base -> listOf(base) + suffixes.map { base + it } } + listOf(JOURNAL, LOCK, STAGED, PROVIDER_LOCK) + REFERENCE_LOCKS + ROOM_LOCKS).toSet()
     fun relevant(name: String) = name.trimStart('.').let { it.startsWith("vineshield", ignoreCase = true) || it.startsWith("vine_shield", ignoreCase = true) }
 }
 internal enum class ProbeKind { Missing, Regular, Unavailable }
@@ -55,6 +58,10 @@ class DatabaseBootstrapInventoryRepositoryImpl internal constructor(
             val staged = files.read(DatabaseProtectionLayout.STAGED, 0)
             val lockUnavailable = (listOf(DatabaseProtectionLayout.LOCK, DatabaseProtectionLayout.PROVIDER_LOCK) + DatabaseProtectionLayout.REFERENCE_LOCKS)
                 .any { files.read(it, 0).kind == ProbeKind.Unavailable }
+            val roomLockUnavailable = DatabaseProtectionLayout.ROOM_LOCKS.any {
+                val lock = files.read(it, 0)
+                lock.kind == ProbeKind.Unavailable || (lock.kind == ProbeKind.Regular && lock.length != 0L)
+            }
             val journal = if (staged.kind != ProbeKind.Missing) ProtectionJournal.Invalid else when (rawJournal.kind) {
                 ProbeKind.Missing -> ProtectionJournal.Missing
                 ProbeKind.Unavailable -> ProtectionJournal.Invalid
@@ -73,7 +80,7 @@ class DatabaseBootstrapInventoryRepositoryImpl internal constructor(
             val after = files.list()
             return DatabaseBootstrapInventory(source, candidate, alternate, key, journal,
                 (before.names + after.names).filter { DatabaseProtectionLayout.relevant(it) && it !in DatabaseProtectionLayout.names }.toSet(),
-                before.unavailable || after.unavailable || before.names != after.names || lockUnavailable,
+                before.unavailable || after.unavailable || before.names != after.names || lockUnavailable || roomLockUnavailable,
                 references = references)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) {

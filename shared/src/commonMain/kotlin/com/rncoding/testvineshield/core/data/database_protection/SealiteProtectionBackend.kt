@@ -76,6 +76,10 @@ internal class SealiteProtectionBackend(
         return keyed(ProtectionDatabaseFile.Candidate,key) { valid(it) && version(it)==15 }
     }
 
+    /** Used by the scoped session to require strict canonical schema metadata after keyed reopen. */
+    suspend fun verifyProtectedSchema(key: OwnedDatabaseKey,proof: SQLiteSourceSchemaProof): Boolean =
+        keyed(ProtectionDatabaseFile.Candidate,key) { proof.verify(it) }
+
     private suspend fun reference(source: ProtectionSource,key: OwnedDatabaseKey): ProtectionDatabaseFile {
         referenceOwnedHere?.let { return it }
         val file=listOf(ProtectionDatabaseFile.Reference,ProtectionDatabaseFile.RetryReference)

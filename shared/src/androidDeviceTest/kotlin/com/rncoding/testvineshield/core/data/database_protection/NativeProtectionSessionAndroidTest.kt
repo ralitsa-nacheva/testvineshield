@@ -1,0 +1,32 @@
+package com.rncoding.testvineshield.core.data.database_protection
+
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.rncoding.testvineshield.core.data.local.database.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class NativeProtectionSessionAndroidTest {
+    private fun fixture(block:suspend(NativeProtectionSessionChecks)->Unit): Unit=runBlocking {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val root=File(context.cacheDir,"native-session-${UUID.randomUUID()}").apply { check(mkdirs()) }
+        val builder={ path:String -> Room.databaseBuilder<VineshieldDatabase>(context,path) }
+        try {
+            block(NativeProtectionSessionChecks(AndroidProtectionBackendStorage(root),builder) { keys ->
+                AndroidNativeProtectionAccess(root,keys,roomProtectionAccess(builder),
+                    roomSourceSchemaProof { Room.inMemoryDatabaseBuilder<VineshieldDatabase>(context) })
+            })
+        } finally { root.deleteRecursively() }
+    }
+    @Test fun currentSourceCompletesCoordinator()=fixture { it.currentSourceCompletesCoordinator() }
+    @Test fun fourteenSourceCompletesCoordinatorWithoutUpgradingOriginal()=fixture { it.fourteenSourceCompletesCoordinatorWithoutUpgradingOriginal() }
+    @Test fun freshSourceCompletesCoordinator()=fixture { it.freshSourceCompletesCoordinator() }
+    @Test fun schemaDriftStopsBeforeIntentAndKey()=fixture { it.schemaDriftStopsBeforeIntentAndKey() }
+    @Test fun unsupportedVersionStopsBeforeIntentAndKey()=fixture { it.unsupportedVersionStopsBeforeIntentAndKey() }
+    @Test fun escapedSessionAndKeyProxyExpire()=fixture { it.escapedSessionAndKeyProxyExpire() }
+}

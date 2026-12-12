@@ -82,6 +82,7 @@ kotlin {
     sourceSets {
         // Native SQLite integration tests use standard androidDeviceTest/iosTest directories.
 
+
         // =====================================================================
         // COMMON MAIN
         // =====================================================================
@@ -90,12 +91,12 @@ kotlin {
             implementation(libs.maplibre.compose)
 
             // Compose Multiplatform
-            implementation(compose.runtime)
-            implementation(compose.foundation)
-            implementation(compose.material)
-            implementation(compose.material3)
-            implementation(compose.ui)
-            implementation(compose.components.resources)
+            implementation(libs.compose.runtime)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.material)
+            implementation(libs.compose.material3)
+            implementation(libs.compose.ui)
+            implementation(libs.compose.resources)
 
 
             // Lifecycle
@@ -113,11 +114,11 @@ kotlin {
             // Room
             implementation(libs.androidx.room.runtime)
             // P06H: promote exactly the graph already used by native qualification.
-            implementation("io.github.pasichdev:sealite:1.0.1") { version { strictly("1.0.1") } }
-            implementation("androidx.sqlite:sqlite:2.7.1") { version { strictly("2.7.1") } }
-            implementation("androidx.sqlite:sqlite-bundled:2.7.1") { version { strictly("2.7.1") } }
-            implementation("org.jetbrains.kotlinx:atomicfu:0.33.0") { version { strictly("0.33.0") } }
-            implementation("org.jetbrains.kotlin:kotlin-stdlib:2.4.21") { version { strictly("2.4.21") } }
+            implementation(libs.sealite)
+            implementation(libs.sqlite.core)
+            implementation(libs.sqlite.bundled)
+            implementation(libs.kotlinx.atomicfu)
+            implementation(libs.kotlin.stdlib)
 
             // Koin
             implementation(libs.koin.compose)
@@ -180,25 +181,25 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.ktor.client.mock)
             implementation(libs.kotlin.test)
-            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${libs.versions.kotlinx.coroutines.get()}")
+            implementation(libs.kotlinx.coroutines.test)
         }
 
-        val androidHostTest by getting {
-            dependencies {
-                implementation(libs.kotlin.test)
-                implementation(libs.kotlin.test.junit)
-                implementation(libs.mockk)
-                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${libs.versions.kotlinx.coroutines.get()}")
+            getByName("androidHostTest") {
+                dependencies {
+                    implementation(libs.kotlin.test)
+                    implementation(libs.kotlin.test.junit)
+                    implementation(libs.mockk)
+                    implementation(libs.kotlinx.coroutines.test)
+                }
             }
-        }
 
 
-        val androidDeviceTest by getting {
+        getByName("androidDeviceTest") {
             dependencies {
                 implementation(libs.kotlin.test)
                 implementation(libs.androidx.test.junit)
-                implementation("androidx.test:runner:1.7.0")
-                implementation("androidx.work:work-testing:2.11.1")
+                implementation(libs.androidx.test.runner)
+                implementation(libs.worker.testing)
             }
         }
     }
@@ -219,11 +220,11 @@ if (providers.gradleProperty("sealiteQualification").orNull == "true") {
         fun org.jetbrains.kotlin.gradle.plugin.KotlinSourceSet.qualifySealite() {
             kotlin.srcDir("src/encryptionQualification/kotlin")
             dependencies {
-                implementation("io.github.pasichdev:sealite:1.0.1") { version { strictly("1.0.1") } }
-                implementation("androidx.sqlite:sqlite:2.7.1") { version { strictly("2.7.1") } }
-                implementation("androidx.sqlite:sqlite-bundled:2.7.1") { version { strictly("2.7.1") } }
-                implementation("org.jetbrains.kotlinx:atomicfu:0.33.0") { version { strictly("0.33.0") } }
-                implementation("org.jetbrains.kotlin:kotlin-stdlib:2.4.21") { version { strictly("2.4.21") } }
+                implementation(libs.sealite)
+                implementation(libs.sqlite.core)
+                implementation(libs.sqlite.bundled)
+                implementation(libs.kotlinx.atomicfu)
+                implementation(libs.kotlin.stdlib)
             }
         }
         getByName("androidDeviceTest").apply {

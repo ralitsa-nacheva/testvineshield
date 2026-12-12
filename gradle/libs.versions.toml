@@ -19,19 +19,37 @@ koin = "4.1.1"
 ktor = "3.3.0"
 coil3 = "3.3.0"
 ksp = "2.3.10"
-sqlite = "2.6.0"
+sqlite = { strictly = "2.7.1" }
 room = "2.8.0"
 composeMultiplatform = "1.12.0"
+composeMaterial3 = "1.9.0"
+androidx-test-runner = "1.7.0"
+sealite = { strictly = "1.0.1" }
+atomicfu = { strictly = "0.33.0" }
+kotlinStdlib = { strictly = "2.4.21" }
 junit = "4.13.2"
 kotlin = "2.4.20"
 kotlinx-coroutines = "1.10.2"
 kotlinxDatetime = "0.7.1"
-workerRuntimeKtx = "2.11.1"
+workerRuntimeKtx = "2.12.0"
 androidx-biometric = "1.1.0"
 lifecycle = "2.10.0"
 mockk = "1.14.5"
 
 [libraries]
+compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeMultiplatform" }
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeMultiplatform" }
+compose-material = { module = "org.jetbrains.compose.material:material", version.ref = "composeMultiplatform" }
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeMaterial3" }
+compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeMultiplatform" }
+compose-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "composeMultiplatform" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidx-test-runner" }
+worker-testing = { module = "androidx.work:work-testing", version.ref = "workerRuntimeKtx" }
+sealite = { module = "io.github.pasichdev:sealite", version.ref = "sealite" }
+sqlite-core = { module = "androidx.sqlite:sqlite", version.ref = "sqlite" }
+kotlinx-atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu" }
+kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinStdlib" }
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 maplibre-compose = { module = "org.maplibre.compose:maplibre-compose", version.ref = "maplibre" }
 maplibre-runtime = { module = "org.maplibre.compose:maplibre-compose-runtime-opengl-android", version.ref = "maplibre" }

@@ -15,7 +15,7 @@ internal class SealiteProtectionBackendChecks(
 ) {
     private fun key(value: Byte=7)=OwnedDatabaseKey(ByteArray(32){value})
     private fun backend()=SealiteProtectionBackend(storage,roomProtectionAccess(builder))
-    private suspend fun seed(legacy:Boolean=false) {
+    suspend fun seedSource(legacy:Boolean=false) {
         val database=buildVineshieldDatabase(builder(storage.path(ProtectionDatabaseFile.Source)))
         try {
             database.userDao().insertUser(UserEntity(email="first@example.invalid",passwordHash="FIRST_HASH",passwordSalt="FIRST_SALT"))
@@ -35,7 +35,7 @@ internal class SealiteProtectionBackendChecks(
         }
     }
     suspend fun preservesTwoAccounts() {
-        seed()
+        seedSource()
         key().use { k ->
             val b=backend();assertTrue(b.preflightPlaintext());b.buildCandidate(ProtectionSource.Plaintext,k)
             assertTrue(b.verifyCopy(ProtectionSource.Plaintext,k));assertTrue(b.migrateAndVerify(ProtectionSource.Plaintext,k));assertTrue(b.verifyActive(k))
@@ -56,7 +56,7 @@ internal class SealiteProtectionBackendChecks(
         }
     }
     suspend fun migratedRestartUsesNewReference() {
-        seed(true)
+        seedSource(true)
         key().use { k ->
             val first=backend();first.buildCandidate(ProtectionSource.Plaintext,k);assertTrue(first.migrateAndVerify(ProtectionSource.Plaintext,k))
             val resumed=backend();assertTrue(resumed.migrateAndVerify(ProtectionSource.Plaintext,k));assertTrue(resumed.verifyActive(k))
@@ -64,14 +64,14 @@ internal class SealiteProtectionBackendChecks(
         }
     }
     suspend fun partialReferencePreserved() {
-        seed()
+        seedSource()
         key().use { k ->
             val b=backend();b.buildCandidate(ProtectionSource.Plaintext,k);storage.reserveEmpty(ProtectionDatabaseFile.Reference)
             assertTrue(b.migrateAndVerify(ProtectionSource.Plaintext,k));assertEquals(0L,storage.probe.read(ProtectionDatabaseFile.Reference.fileName,0).length)
         }
     }
     suspend fun exhaustedSlotsStop() {
-        seed()
+        seedSource()
         key().use { k ->
             val b=backend();b.buildCandidate(ProtectionSource.Plaintext,k)
             storage.reserveEmpty(ProtectionDatabaseFile.Reference);storage.reserveEmpty(ProtectionDatabaseFile.RetryReference)
@@ -80,7 +80,7 @@ internal class SealiteProtectionBackendChecks(
         }
     }
     suspend fun wrongKeyDoesNotResetCandidate() {
-        seed()
+        seedSource()
         key().use { k ->
             val b=backend();b.buildCandidate(ProtectionSource.Plaintext,k)
             key(9).use { wrong -> assertFails { b.verifyActive(wrong) } }
@@ -92,7 +92,7 @@ internal class SealiteProtectionBackendChecks(
         assertFalse(storage.hasFootprint(ProtectionDatabaseFile.Candidate))
     }
     suspend fun noOverwriteOrSourceFallback() {
-        seed()
+        seedSource()
         key().use { k ->
             val b=backend();assertFailsWith<IllegalStateException> { b.buildCandidate(ProtectionSource.Fresh,k) }
             b.buildCandidate(ProtectionSource.Plaintext,k)

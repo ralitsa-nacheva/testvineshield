@@ -1,0 +1,64 @@
+package com.rncoding.testvineshield.core.data.database_protection
+
+import androidx.room.RoomDatabase
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabase
+import com.rncoding.testvineshield.core.domain.database_protection.*
+import kotlin.test.*
+
+/** No @Test methods: called only from native wrappers with isolated roots and synthetic keys. */
+internal class NativeProtectionSessionChecks(
+    private val storage:ProtectionBackendStorage,
+    private val builder:(String)->RoomDatabase.Builder<VineshieldDatabase>,
+    private val access:(DatabaseKeyRepository)->DatabaseProtectionExclusiveAccess
+) {
+    private class Keys:DatabaseKeyRepository {
+        var created=0
+        private var exists=false
+        override suspend fun load():DatabaseKeyLoadResult =
+            if(exists) DatabaseKeyLoadResult.Available(OwnedDatabaseKey(ByteArray(32){7})) else DatabaseKeyLoadResult.Missing
+        override suspend fun createCandidate():DatabaseKeyCreationResult {
+            if(exists) return DatabaseKeyCreationResult.AlreadyExists
+            exists=true;created++;return DatabaseKeyCreationResult.Created(OwnedDatabaseKey(ByteArray(32){7}))
+        }
+    }
+    private suspend fun seed(legacy:Boolean=false)=SealiteProtectionBackendChecks(storage,builder).seedSource(legacy)
+    private suspend fun run(keys:Keys)=DatabaseProtectionCoordinator(access(keys)).run()
+    suspend fun currentSourceCompletesCoordinator() {
+        seed();val keys=Keys()
+        assertEquals(DatabaseProtectionOutcome.VerifiedActive(true),run(keys));assertEquals(1,keys.created)
+        assertEquals(ProbeKind.Regular,storage.probe.read(DatabaseProtectionLayout.SOURCE,0).kind)
+    }
+    suspend fun fourteenSourceCompletesCoordinatorWithoutUpgradingOriginal() {
+        seed(true);val keys=Keys()
+        assertEquals(DatabaseProtectionOutcome.VerifiedActive(true),run(keys));assertEquals(1,keys.created)
+        BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source),1).use { c ->
+            c.prepare("PRAGMA user_version").use { assertTrue(it.step());assertEquals(14L,it.getLong(0)) }
+        }
+    }
+    suspend fun freshSourceCompletesCoordinator() {
+        val keys=Keys();assertEquals(DatabaseProtectionOutcome.VerifiedActive(true),run(keys));assertEquals(1,keys.created)
+        assertFalse(storage.hasFootprint(ProtectionDatabaseFile.Source))
+    }
+    suspend fun schemaDriftStopsBeforeIntentAndKey() {
+        seed()
+        BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source)).use { it.execSQL("ALTER TABLE user ADD COLUMN unreviewed TEXT") }
+        val keys=Keys();assertEquals(DatabaseProtectionOutcome.Stopped(BootstrapStop.InvalidCopy),run(keys))
+        assertEquals(0,keys.created);assertEquals(ProbeKind.Missing,storage.probe.read(DatabaseProtectionLayout.JOURNAL,0).kind)
+        assertFalse(storage.hasFootprint(ProtectionDatabaseFile.Candidate))
+    }
+    suspend fun unsupportedVersionStopsBeforeIntentAndKey() {
+        seed()
+        BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source)).use { it.execSQL("PRAGMA user_version=13") }
+        val keys=Keys();assertEquals(DatabaseProtectionOutcome.Stopped(BootstrapStop.InvalidCopy),run(keys));assertEquals(0,keys.created)
+        assertEquals(ProbeKind.Missing,storage.probe.read(DatabaseProtectionLayout.JOURNAL,0).kind)
+    }
+    suspend fun escapedSessionAndKeyProxyExpire() {
+        val keys=Keys();val expired=access(keys).withSession { it }
+        assertFailsWith<IllegalStateException> { expired.keys.load() }
+        assertFailsWith<IllegalStateException> { expired.keys.createCandidate() }
+        assertFailsWith<IllegalStateException> { expired.inspect() }
+        assertEquals(0,keys.created)
+    }
+}

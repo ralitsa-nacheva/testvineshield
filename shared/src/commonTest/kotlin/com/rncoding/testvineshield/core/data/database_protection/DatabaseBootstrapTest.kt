@@ -140,4 +140,42 @@ class DatabaseBootstrapTest {
         val keys = Keys().apply { failure = CancellationException("injected", null) }
         assertFailsWith<CancellationException> { DatabaseBootstrapInventoryRepositoryImpl(Files(), keys).inspect() }; assertEquals(0, keys.creates)
     }
+
+    @Test fun exactEmptyRoomLockFilesAreRecognizedWithoutCreatingKeys(): Unit = runBlocking {
+        val expected = (listOf(DatabaseProtectionLayout.SOURCE, DatabaseProtectionLayout.CANDIDATE) + DatabaseProtectionLayout.REFERENCES).map { "$it.lck" }.toSet()
+        assertEquals(expected, DatabaseProtectionLayout.ROOM_LOCKS.toSet())
+        val files = Files().apply { expected.forEach { data[it] = byteArrayOf() } }
+        val keys = Keys()
+        val inventory = DatabaseBootstrapInventoryRepositoryImpl(files, keys).inspect()
+        assertTrue(inventory.unrecognizedFiles.isEmpty()); assertFalse(inventory.storageUnavailable)
+        assertEquals(DatabaseBootstrapDecision.RecordFreshIntent, plan(inventory)); assertEquals(0, keys.creates)
+    }
+    @Test fun nonemptyRoomLockFilesStopBeforeIntent(): Unit = runBlocking {
+        for (name in DatabaseProtectionLayout.ROOM_LOCKS) {
+            val files = Files().apply { data[name] = byteArrayOf(1) }
+            reject(DatabaseBootstrapInventoryRepositoryImpl(files, Keys()).inspect(), DatabaseRecoveryReason.StorageUnavailable)
+            assertContentEquals(byteArrayOf(1), files.data[name])
+        }
+    }
+    @Test fun unreadableOrNonregularRoomLocksStopBeforeIntent(): Unit = runBlocking {
+        for (name in DatabaseProtectionLayout.ROOM_LOCKS) {
+            val files = Files().apply { unavailable = name }
+            reject(DatabaseBootstrapInventoryRepositoryImpl(files, Keys()).inspect(), DatabaseRecoveryReason.StorageUnavailable)
+        }
+    }
+    @Test fun arbitraryAndAlternateRoomLikeLockNamesRemainUnrecognized(): Unit = runBlocking {
+        for (name in listOf("vineshield.unknown.db.lck", "vineshield.db.lck.bak", "VINESHIELD.db.lck", "vine_shield.db.lck")) {
+            val files = Files().apply { data[name] = byteArrayOf() }
+            val inventory = DatabaseBootstrapInventoryRepositoryImpl(files, Keys()).inspect()
+            assertEquals(setOf(name), inventory.unrecognizedFiles)
+            reject(inventory, DatabaseRecoveryReason.UnrecognizedFiles)
+        }
+    }
+    @Test fun roomLocksDoNotHideOrphanWalFiles(): Unit = runBlocking {
+        val files = Files().apply {
+            data[DatabaseProtectionLayout.SOURCE + ".lck"] = byteArrayOf()
+            data[DatabaseProtectionLayout.SOURCE + "-wal"] = byteArrayOf(1)
+        }
+        reject(DatabaseBootstrapInventoryRepositoryImpl(files, Keys()).inspect(), DatabaseRecoveryReason.OrphanSourceSidecars)
+    }
 }

@@ -430,7 +430,7 @@ val commonModule =
         }
 
         single<com.rncoding.testvineshield.core.domain.repository.WorkspaceCatalogueRepository> {
-            com.rncoding.testvineshield.core.data.repository.WorkspaceCatalogueRepositoryImpl(get(), get<com.rncoding.testvineshield.core.domain.auth.AuthenticatedUserProvider>(), get(), get())
+            com.rncoding.testvineshield.core.data.repository.WorkspaceCatalogueRepositoryImpl(get(), get<AuthenticatedUserProvider>(), get(), get())
         }
 
         single<DiseaseRepository> {
@@ -1053,14 +1053,14 @@ val commonModule =
         factory { com.rncoding.testvineshield.core.domain.usecases.disease.ManageWorkspaceCatalogueUseCase(get()) }
         viewModel { (ownerId: Long) ->
             com.rncoding.testvineshield.core.presentation.disease_catalogue.WorkspaceCatalogueViewModel(
-                ownerId,get(),get(),get<com.rncoding.testvineshield.core.domain.auth.AuthenticatedUserProvider>())
+                ownerId,get(),get(),get<AuthenticatedUserProvider>())
         }
         viewModel {
             com.rncoding.testvineshield.core.presentation.disease_catalogue.DiseaseCatalogueViewModel(get())
         }
         single<com.rncoding.testvineshield.core.domain.repository.CatalogueSymptomRepository> {
             com.rncoding.testvineshield.core.data.repository.CatalogueSymptomRepositoryImpl(
-                get(),get<com.rncoding.testvineshield.core.domain.auth.AuthenticatedUserProvider>())
+                get(),get<AuthenticatedUserProvider>())
         }
         factory { com.rncoding.testvineshield.core.domain.usecases.disease.RecordCatalogueSymptomUseCase(get(),get(),get(),get()) }
         factory {
@@ -1110,7 +1110,7 @@ val commonModule =
             com.rncoding.testvineshield.core.data.backup.BackupArchiveCodecImpl(get())
         }
         single<com.rncoding.testvineshield.core.domain.backup.BackupRestoreEngine> {
-            com.rncoding.testvineshield.core.data.backup.BackupRestoreEngineImpl(get(), get<com.rncoding.testvineshield.core.domain.auth.AuthSessionCoordinator>(), get(), get())
+            com.rncoding.testvineshield.core.data.backup.BackupRestoreEngineImpl(get(), get<AuthSessionCoordinator>(), get(), get())
         }
         factory { com.rncoding.testvineshield.core.domain.backup.PrepareEncryptedBackupUseCase(get(), get(), get()) }
         viewModel { (ownerId: Long) -> com.rncoding.testvineshield.core.presentation.backup.RestoreViewModel(ownerId, get(), get(), get()) }

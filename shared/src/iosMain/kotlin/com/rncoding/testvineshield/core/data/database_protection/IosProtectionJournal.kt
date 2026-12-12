@@ -2,37 +2,16 @@
 package com.rncoding.testvineshield.core.data.database_protection
 
 import kotlinx.cinterop.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import platform.Foundation.*
 import platform.posix.*
 
-/** Coordinates journal writers only. Room/worker exclusion must be established separately. */
+/** Coordinates cooperating journal/session callers. Ordinary Room pools need separate exclusion. */
 internal object IosProtectionJournal {
-    private val processLock = Mutex()
-    suspend fun <T> withSession(root: String, block: (DatabaseProtectionJournalStore) -> T): T = withContext(Dispatchers.Default) {
-        processLock.withLock {
-            check(!IosDatabaseProtectionFileProbe(root).list().unavailable)
-            check(NSFileManager.defaultManager.createDirectoryAtPath(root, true, null, null))
-            val url = NSURL.fileURLWithPath("$root/${DatabaseProtectionLayout.LOCK}")
-            var called = false; var value: Any? = null; var failure: Throwable? = null
-            memScoped {
-                val error = alloc<ObjCObjectVar<NSError?>>(); error.value = null
-                NSFileCoordinator(filePresenter = null).coordinateWritingItemAtURL(url, options = 0uL, error = error.ptr) { coordinated ->
-                    val journal = DatabaseProtectionJournalStore(IosProtectionJournalFiles(root))
-                    try { check(coordinated?.path == url.path); value = block(journal); called = true } catch (problem: Throwable) { failure = problem }
-                    finally { journal.closeSession() }
-                }
-                failure?.let { throw it }
-                check(called && error.value == null) { "Protection journal coordination failed." }
-            }
-            @Suppress("UNCHECKED_CAST")
-            value as T
-        }
-    }
+    // Legacy synchronous journal callers use the same OS protocol as suspending native sessions.
+    suspend fun <T> withSession(root: String, block: (DatabaseProtectionJournalStore) -> T): T =
+        IosProtectionSessionLock.withSession(root) { block(it) }
 }
+
 internal class IosProtectionJournalFiles(private val root: String) : ProtectionJournalFiles {
     private val current get() = "$root/${DatabaseProtectionLayout.JOURNAL}"
     private val staged get() = "$root/${DatabaseProtectionLayout.STAGED}"
