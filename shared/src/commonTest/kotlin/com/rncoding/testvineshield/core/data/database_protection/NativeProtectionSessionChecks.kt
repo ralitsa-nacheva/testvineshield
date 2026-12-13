@@ -18,6 +18,7 @@ import kotlin.test.*
 internal class NativeProtectionSessionChecks(
     private val storage:ProtectionBackendStorage,
     private val builder:(String)->RoomDatabase.Builder<VineshieldDatabase>,
+    private val writeStaged:(ProtectionJournal.Record?,ProtectionJournal.Record)->Unit={ _,_->error("Staged fixture not supplied") },
     private val access:(DatabaseKeyRepository)->DatabaseProtectionExclusiveAccess
 ) {
     private class Keys:DatabaseKeyRepository {
@@ -138,5 +139,38 @@ internal class NativeProtectionSessionChecks(
             assertEquals(ProbeKind.Missing,storage.probe.read(DatabaseProtectionLayout.JOURNAL,0).kind)
             assertFalse(storage.hasFootprint(ProtectionDatabaseFile.Candidate))
         } finally { provider.closeAndJoin() }
+    }
+
+    suspend fun stagedInitialIntentResumesAfterSourceValidation() {
+        seed();val keys=Keys()
+        writeStaged(null,ProtectionJournal.Record(ProtectionSource.Plaintext,ProtectionPhase.Preparing))
+        assertEquals(DatabaseProtectionOutcome.VerifiedActive(true),run(keys));assertEquals(1,keys.created)
+        assertEquals(ProbeKind.Missing,storage.probe.read(DatabaseProtectionLayout.STAGED,0).kind)
+    }
+    suspend fun stagedCopyingResumesWithoutRegeneratingKey() {
+        seed(true);val keys=Keys()
+        val created=keys.createCandidate() as DatabaseKeyCreationResult.Created
+        created.key.use { SealiteProtectionBackend(storage,com.rncoding.testvineshield.core.data.local.database.roomProtectionAccess(builder)).buildCandidate(ProtectionSource.Plaintext,it) }
+        val current=ProtectionJournal.Record(ProtectionSource.Plaintext,ProtectionPhase.Preparing)
+        writeStaged(current,current.copy(phase=ProtectionPhase.Copying))
+        assertEquals(DatabaseProtectionOutcome.VerifiedActive(true),run(keys));assertEquals(1,keys.created)
+    }
+    suspend fun stagedActiveNeverBypassesChangedDataProof() {
+        seed();val keys=Keys()
+        val created=keys.createCandidate() as DatabaseKeyCreationResult.Created
+        created.key.use { key ->
+            SealiteProtectionBackend(storage,com.rncoding.testvineshield.core.data.local.database.roomProtectionAccess(builder)).buildCandidate(ProtectionSource.Plaintext,key)
+            key.withBytes { io.github.pasichdev.sealite.SealiteKey.raw(it) }.use { secret ->
+                io.github.pasichdev.sealite.SealiteDriver(secret).use { driver ->
+                    driver.open(storage.path(ProtectionDatabaseFile.Candidate)).use { it.execSQL("UPDATE user SET pass_hash='changed'") }
+                }
+            }
+        }
+        val current=ProtectionJournal.Record(ProtectionSource.Plaintext,ProtectionPhase.Verified)
+        val next=current.copy(phase=ProtectionPhase.Active);writeStaged(current,next)
+        assertEquals(DatabaseProtectionOutcome.Stopped(BootstrapStop.MigrationNotVerified),run(keys))
+        assertContentEquals(ProtectionJournalCodec.encode(current),storage.probe.read(DatabaseProtectionLayout.JOURNAL,97).prefix)
+        assertContentEquals(ProtectionJournalCodec.encode(next),storage.probe.read(DatabaseProtectionLayout.STAGED,97).prefix)
+        assertEquals(1,keys.created)
     }
 }

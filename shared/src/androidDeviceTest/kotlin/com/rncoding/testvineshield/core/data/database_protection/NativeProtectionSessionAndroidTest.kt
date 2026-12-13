@@ -17,7 +17,11 @@ class NativeProtectionSessionAndroidTest {
         val root=File(context.cacheDir,"native-session-${UUID.randomUUID()}").apply { check(mkdirs()) }
         val builder={ path:String -> Room.databaseBuilder<VineshieldDatabase>(context,path) }
         try {
-            block(NativeProtectionSessionChecks(AndroidProtectionBackendStorage(root),builder) { keys ->
+            block(NativeProtectionSessionChecks(AndroidProtectionBackendStorage(root),builder,writeStaged={ current,next ->
+                val files=AndroidProtectionJournalFiles(root)
+                if(current!=null) { files.writeStaged(ProtectionJournalCodec.encode(current));files.replaceWithStaged();files.confirmDurable() }
+                files.writeStaged(ProtectionJournalCodec.encode(next))
+            }) { keys ->
                 AndroidNativeProtectionAccess(root,keys,roomProtectionAccess(builder),
                     roomSourceSchemaProof { Room.inMemoryDatabaseBuilder<VineshieldDatabase>(context) })
             })
@@ -34,4 +38,7 @@ class NativeProtectionSessionAndroidTest {
     @Test fun startupOwnerPublishesOneProtectedPool()=fixture { it.startupOwnerPublishesOneProtectedPool() }
     @Test fun startupOwnerFreshInstallationReopensWithoutNewKey()=fixture { it.startupOwnerFreshInstallationReopensWithoutNewKey() }
     @Test fun startupSchemaDriftReportsSafeRecovery()=fixture { it.startupSchemaDriftReportsSafeRecovery() }
+    @Test fun stagedInitialIntentResumesAfterSourceValidation()=fixture { it.stagedInitialIntentResumesAfterSourceValidation() }
+    @Test fun stagedCopyingResumesWithoutRegeneratingKey()=fixture { it.stagedCopyingResumesWithoutRegeneratingKey() }
+    @Test fun stagedActiveNeverBypassesChangedDataProof()=fixture { it.stagedActiveNeverBypassesChangedDataProof() }
 }

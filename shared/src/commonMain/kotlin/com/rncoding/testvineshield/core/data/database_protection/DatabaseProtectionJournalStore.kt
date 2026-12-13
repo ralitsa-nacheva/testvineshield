@@ -6,6 +6,8 @@ import kotlinx.coroutines.CancellationException
 internal enum class JournalCommit { Confirmed, Conflict, Unavailable, Uncertain }
 internal interface ProtectionJournalFiles {
     fun hasStaged(): Boolean
+    /** Bounded staged bytes; null defaults to preserving an unsupported staged state. */
+    fun readStaged(): ByteArray? = null
     fun readCurrent(): ByteArray?
     fun writeStaged(bytes: ByteArray)
     fun replaceWithStaged()
@@ -22,10 +24,21 @@ internal class DatabaseProtectionJournalStore(private val files: ProtectionJourn
         if (!allowed(expected, next)) return JournalCommit.Conflict
         var started = false
         return try {
-            if (files.hasStaged()) return JournalCommit.Uncertain
+            val staged=files.hasStaged()
             val raw = files.readCurrent()
             val decoded = raw?.let { ProtectionJournalCodec.decode(it) }
             if (decoded != null && decoded !is ProtectionJournal.Record) return JournalCommit.Unavailable
+            if(staged) {
+                // The coordinator has just repeated the current phase's proofs. Reuse only the
+                // exact bytes it now intends to publish; never rewrite or silently discard them.
+                if(decoded!=expected || !recoverableStagedTransition(expected,next) ||
+                    files.readStaged()?.contentEquals(ProtectionJournalCodec.encode(next))!=true) return JournalCommit.Uncertain
+                started=true
+                files.replaceWithStaged()
+                files.confirmDurable()
+                return if(!files.hasStaged() && files.readCurrent()?.contentEquals(ProtectionJournalCodec.encode(next))==true)
+                    JournalCommit.Confirmed else JournalCommit.Uncertain
+            }
             if (decoded == next) {
                 started = true; files.confirmDurable(); return JournalCommit.Confirmed
             }

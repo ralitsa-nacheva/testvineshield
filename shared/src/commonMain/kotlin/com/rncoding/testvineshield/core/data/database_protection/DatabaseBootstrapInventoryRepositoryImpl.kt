@@ -55,17 +55,24 @@ class DatabaseBootstrapInventoryRepositoryImpl internal constructor(
             val alternate = observe(DatabaseProtectionLayout.ALTERNATE)
             val candidate = observe(DatabaseProtectionLayout.CANDIDATE)
             val rawJournal = files.read(DatabaseProtectionLayout.JOURNAL, 97)
-            val staged = files.read(DatabaseProtectionLayout.STAGED, 0)
+            val staged = files.read(DatabaseProtectionLayout.STAGED, 97)
             val lockUnavailable = (listOf(DatabaseProtectionLayout.LOCK, DatabaseProtectionLayout.PROVIDER_LOCK) + DatabaseProtectionLayout.REFERENCE_LOCKS)
                 .any { files.read(it, 0).kind == ProbeKind.Unavailable }
             val roomLockUnavailable = DatabaseProtectionLayout.ROOM_LOCKS.any {
                 val lock = files.read(it, 0)
                 lock.kind == ProbeKind.Unavailable || (lock.kind == ProbeKind.Regular && lock.length != 0L)
             }
-            val journal = if (staged.kind != ProbeKind.Missing) ProtectionJournal.Invalid else when (rawJournal.kind) {
+            fun decode(result:FileProbeResult):ProtectionJournal = when(result.kind) {
                 ProbeKind.Missing -> ProtectionJournal.Missing
                 ProbeKind.Unavailable -> ProtectionJournal.Invalid
-                ProbeKind.Regular -> if (rawJournal.length != rawJournal.prefix.size.toLong()) ProtectionJournal.Invalid else ProtectionJournalCodec.decode(rawJournal.prefix)
+                ProbeKind.Regular -> if(result.length==result.prefix.size.toLong()) ProtectionJournalCodec.decode(result.prefix) else ProtectionJournal.Invalid
+            }
+            val current=decode(rawJournal)
+            val journal=if(staged.kind==ProbeKind.Missing) current else {
+                val next=decode(staged) as? ProtectionJournal.Record
+                if(next!=null && (current==ProtectionJournal.Missing || current is ProtectionJournal.Record) &&
+                    recoverableStagedTransition(current as? ProtectionJournal.Record,next)) current
+                else ProtectionJournal.Invalid
             }
             val key = when (val loaded = keys.load()) {
                 DatabaseKeyLoadResult.Missing -> DatabaseKeyPresence.Missing

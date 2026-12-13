@@ -13,7 +13,11 @@ class NativeProtectionSessionIosTest {
         check(NSFileManager.defaultManager.createDirectoryAtPath(root,true,null,null))
         val builder={ path:String -> Room.databaseBuilder<VineshieldDatabase>(name=path) }
         try {
-            block(NativeProtectionSessionChecks(IosProtectionBackendStorage(root),builder) { keys ->
+            block(NativeProtectionSessionChecks(IosProtectionBackendStorage(root),builder,writeStaged={ current,next ->
+                val files=IosProtectionJournalFiles(root)
+                if(current!=null) { files.writeStaged(ProtectionJournalCodec.encode(current));files.replaceWithStaged();files.confirmDurable() }
+                files.writeStaged(ProtectionJournalCodec.encode(next))
+            }) { keys ->
                 IosNativeProtectionAccess(root,keys,roomProtectionAccess(builder),
                     roomSourceSchemaProof { Room.inMemoryDatabaseBuilder<VineshieldDatabase>(factory=VineshieldConstructor::initialize) })
             })
@@ -30,4 +34,7 @@ class NativeProtectionSessionIosTest {
     @Test fun startupOwnerPublishesOneProtectedPool()=fixture { it.startupOwnerPublishesOneProtectedPool() }
     @Test fun startupOwnerFreshInstallationReopensWithoutNewKey()=fixture { it.startupOwnerFreshInstallationReopensWithoutNewKey() }
     @Test fun startupSchemaDriftReportsSafeRecovery()=fixture { it.startupSchemaDriftReportsSafeRecovery() }
+    @Test fun stagedInitialIntentResumesAfterSourceValidation()=fixture { it.stagedInitialIntentResumesAfterSourceValidation() }
+    @Test fun stagedCopyingResumesWithoutRegeneratingKey()=fixture { it.stagedCopyingResumesWithoutRegeneratingKey() }
+    @Test fun stagedActiveNeverBypassesChangedDataProof()=fixture { it.stagedActiveNeverBypassesChangedDataProof() }
 }

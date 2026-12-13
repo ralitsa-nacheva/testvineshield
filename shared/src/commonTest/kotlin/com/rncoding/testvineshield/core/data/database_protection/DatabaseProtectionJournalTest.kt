@@ -11,6 +11,7 @@ class DatabaseProtectionJournalTest {
         var current: ByteArray? = null; var staged: ByteArray? = null
         var fault: String? = null; var writes = 0; var syncs = 0
         private fun trip(point: String) { if (fault == point) error("Injected journal failure") }
+        override fun readStaged():ByteArray?=staged
         override fun hasStaged(): Boolean { trip("inspect"); return staged != null }
         override fun readCurrent(): ByteArray? = current?.copyOf()
         override fun writeStaged(bytes: ByteArray) {
@@ -40,8 +41,8 @@ class DatabaseProtectionJournalTest {
         val f = Files().apply { current = byteArrayOf(1, 2) }
         assertEquals(JournalCommit.Unavailable, DatabaseProtectionJournalStore(f).transition(first, second)); assertContentEquals(byteArrayOf(1, 2), f.current); assertEquals(0, f.writes)
     }
-    @Test fun stagedRemnantIsPreservedWithoutPromotion() {
-        val f = Files().apply { current = ProtectionJournalCodec.encode(first); staged = ProtectionJournalCodec.encode(second) }
+    @Test fun conflictingStagedRemnantIsPreservedWithoutPromotion() {
+        val f = Files().apply { current = ProtectionJournalCodec.encode(first); staged = ProtectionJournalCodec.encode(first.copy(phase = ProtectionPhase.Verified)) }
         assertEquals(JournalCommit.Uncertain, DatabaseProtectionJournalStore(f).transition(first, second)); assertEquals(first, ProtectionJournalCodec.decode(f.current!!)); assertNotNull(f.staged); assertEquals(0, f.writes)
     }
     @Test fun eachWriteFailurePreservesOldOrNewRecordWithoutCleanup() {

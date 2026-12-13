@@ -39,6 +39,12 @@ internal class AndroidProtectionJournalFiles(private val root: File) : Protectio
     private val current get() = File(root, DatabaseProtectionLayout.JOURNAL)
     private val staged get() = File(root, DatabaseProtectionLayout.STAGED)
     override fun hasStaged() = AndroidDatabaseProtectionFileProbe(root).read(DatabaseProtectionLayout.STAGED, 0).kind != ProbeKind.Missing
+    override fun readStaged(): ByteArray? {
+        val result=AndroidDatabaseProtectionFileProbe(root).read(DatabaseProtectionLayout.STAGED,97)
+        if(result.kind==ProbeKind.Missing) return null
+        check(result.kind==ProbeKind.Regular && result.length<=96 && result.prefix.size.toLong()==result.length)
+        return result.prefix
+    }
     override fun readCurrent(): ByteArray? {
         if (Files.notExists(current.toPath(), LinkOption.NOFOLLOW_LINKS)) return null
         check(Files.isRegularFile(current.toPath(), LinkOption.NOFOLLOW_LINKS) && current.length() <= 96)

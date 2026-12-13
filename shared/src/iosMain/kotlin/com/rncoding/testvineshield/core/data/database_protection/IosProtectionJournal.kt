@@ -17,6 +17,12 @@ internal class IosProtectionJournalFiles(private val root: String) : ProtectionJ
     private val staged get() = "$root/${DatabaseProtectionLayout.STAGED}"
     private val probe get() = IosDatabaseProtectionFileProbe(root)
     override fun hasStaged() = probe.read(DatabaseProtectionLayout.STAGED, 0).kind != ProbeKind.Missing
+    override fun readStaged(): ByteArray? {
+        val result=probe.read(DatabaseProtectionLayout.STAGED,97)
+        if(result.kind==ProbeKind.Missing) return null
+        check(result.kind==ProbeKind.Regular && result.length<=96 && result.prefix.size.toLong()==result.length)
+        return result.prefix
+    }
     override fun readCurrent(): ByteArray? {
         val result = probe.read(DatabaseProtectionLayout.JOURNAL, 97)
         if (result.kind == ProbeKind.Missing) return null
