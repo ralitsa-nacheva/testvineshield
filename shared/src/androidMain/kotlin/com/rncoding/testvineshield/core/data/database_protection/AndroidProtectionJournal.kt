@@ -4,8 +4,6 @@ import android.system.Os
 import android.system.OsConstants
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
 import java.io.File
@@ -16,9 +14,9 @@ import java.nio.file.LinkOption
 
 /** Caller must separately quiesce/close every Room/worker handle. Tests pass isolated roots only. */
 internal object AndroidProtectionJournal {
-    private val processLock = Mutex()
+    private val processLock = ProtectionRootGate()
     suspend fun <T> withSession(root: File, block: suspend (DatabaseProtectionJournalStore) -> T): T = withContext(Dispatchers.IO) {
-        processLock.withLock {
+        processLock.withRoot(root.canonicalPath) {
             check(!Files.isSymbolicLink(root.toPath()))
             check(root.isDirectory || root.mkdirs())
             val lockPath = File(root, DatabaseProtectionLayout.LOCK).toPath()

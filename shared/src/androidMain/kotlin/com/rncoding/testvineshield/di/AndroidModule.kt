@@ -1,10 +1,9 @@
 package com.rncoding.testvineshield.di
 
-import com.rncoding.testvineshield.core.data.local.database.AndroidDatabaseFactory
-import com.rncoding.testvineshield.core.data.local.database.DatabaseFactory
 import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabase
 import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabaseProvider
-import com.rncoding.testvineshield.core.data.local.database.createVineshieldDatabaseProvider
+import com.rncoding.testvineshield.core.data.local.database.createAndroidProtectedDatabaseProvider
+import org.koin.dsl.onClose
 import com.rncoding.testvineshield.core.data.remote.AndroidHttpClientFactory
 import com.rncoding.testvineshield.core.data.remote.HttpClientFactory
 import com.rncoding.testvineshield.core.data.security.AndroidLocalAuthenticator
@@ -31,15 +30,9 @@ val androidModule =
          * Database
          */
 
-        single<DatabaseFactory> {
-            AndroidDatabaseFactory(
-                context = androidContext()
-            )
-        }
-
         single<VineshieldDatabaseProvider> {
-            createVineshieldDatabaseProvider(get<DatabaseFactory>())
-        }
+            createAndroidProtectedDatabaseProvider(androidContext())
+        } onClose { it?.requestClose() }
         single<VineshieldDatabase> { get<VineshieldDatabaseProvider>().requireReady() }
 
         /*

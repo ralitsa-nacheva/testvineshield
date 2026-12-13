@@ -31,4 +31,6 @@ class NativeProtectionSessionAndroidTest {
     @Test fun escapedSessionAndKeyProxyExpire()=fixture { it.escapedSessionAndKeyProxyExpire() }
     @Test fun protectedPoolStaysUsableUntilScopeEnds()=fixture { it.protectedPoolStaysUsableUntilScopeEnds() }
     @Test fun freshProtectedPoolCanWriteWithoutPlaintextOriginal()=fixture { it.freshProtectedPoolCanWriteWithoutPlaintextOriginal() }
+    @Test fun startupOwnerPublishesOneProtectedPool()=fixture { it.startupOwnerPublishesOneProtectedPool() }
+    @Test fun startupOwnerFreshInstallationReopensWithoutNewKey()=fixture { it.startupOwnerFreshInstallationReopensWithoutNewKey() }
 }

@@ -1,10 +1,9 @@
 package com.rncoding.testvineshield.di
 
-import com.rncoding.testvineshield.core.data.local.database.DatabaseFactory
-import com.rncoding.testvineshield.core.data.local.database.IosDatabaseFactory
 import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabase
 import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabaseProvider
-import com.rncoding.testvineshield.core.data.local.database.createVineshieldDatabaseProvider
+import com.rncoding.testvineshield.core.data.local.database.createIosProtectedDatabaseProvider
+import org.koin.dsl.onClose
 import com.rncoding.testvineshield.core.data.remote.HttpClientFactory
 import com.rncoding.testvineshield.core.data.remote.IosHttpClientFactory
 import com.rncoding.testvineshield.core.data.security.IosLocalAuthenticator
@@ -29,13 +28,9 @@ val iosModule =
          * Database
          */
 
-        single<DatabaseFactory> {
-            IosDatabaseFactory()
-        }
-
         single<VineshieldDatabaseProvider> {
-            createVineshieldDatabaseProvider(get<DatabaseFactory>())
-        }
+            createIosProtectedDatabaseProvider()
+        } onClose { it?.requestClose() }
         single<VineshieldDatabase> { get<VineshieldDatabaseProvider>().requireReady() }
 
         /*

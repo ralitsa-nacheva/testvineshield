@@ -3,16 +3,14 @@ package com.rncoding.testvineshield.core.data.database_protection
 
 import com.rncoding.testvineshield.core.domain.database_protection.DatabaseKeyRepository
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import platform.Foundation.NSFileManager
 import platform.posix.*
 
 /** Advisory FD lease survives coroutine suspension; all journal/session entry points share it. */
 internal object IosProtectionSessionLock {
-    private val mutex=Mutex()
+    private val mutex=ProtectionRootGate()
     suspend fun <T> withSession(root:String,block:suspend (DatabaseProtectionJournalStore)->T): T = withContext(Dispatchers.Default) {
-        mutex.withLock {
+        mutex.withRoot(root) {
             val probe=IosDatabaseProtectionFileProbe(root)
             check(!probe.list().unavailable)
             check(NSFileManager.defaultManager.createDirectoryAtPath(root,true,null,null))

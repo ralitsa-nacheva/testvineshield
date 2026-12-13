@@ -2,17 +2,27 @@ package com.rncoding.testvineshield.core.data.local.database
 
 import androidx.room.useReaderConnection
 import com.rncoding.testvineshield.core.data.database_protection.StartupDatabaseProvider
+import com.rncoding.testvineshield.core.data.database_protection.RetainedDatabaseProvider
+import com.rncoding.testvineshield.core.data.database_protection.ScopedProtectedDatabase
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal typealias VineshieldDatabaseProvider = StartupDatabaseProvider<VineshieldDatabase>
+internal typealias VineshieldDatabaseProvider = RetainedDatabaseProvider<VineshieldDatabase>
+
+internal fun createProtectedVineshieldDatabaseProvider(lifecycle:ScopedProtectedDatabase<ProtectedRoomResource>):VineshieldDatabaseProvider =
+    RetainedDatabaseProvider { publish ->
+        lifecycle.withDatabase { handle ->
+            publish(handle.requireOpen().database)
+            awaitCancellation()
+        }
+    }
 
 /**
- * The single live opening boundary for platform DI. Retains the existing bundled driver/path.
- * Future protection bootstrap must choose/verify the generation BEFORE this Room open; it cannot
- * run conversion after initialize has published a pool. No plaintext fallback is added here.
+ * Legacy isolated startup-test helper only; platform DI uses the protected provider above.
+ * Kept for historical isolated opening tests. No platform DI binding uses this plaintext helper.
  */
-internal fun createVineshieldDatabaseProvider(factory: DatabaseFactory): VineshieldDatabaseProvider =
+internal fun createVineshieldDatabaseProvider(factory: DatabaseFactory): StartupDatabaseProvider<VineshieldDatabase> =
     StartupDatabaseProvider(
         openAndValidate = {
             val database = buildVineshieldDatabase(factory.create())

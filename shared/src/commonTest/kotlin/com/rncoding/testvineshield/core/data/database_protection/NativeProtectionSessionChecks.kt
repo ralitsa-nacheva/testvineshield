@@ -3,6 +3,9 @@ package com.rncoding.testvineshield.core.data.database_protection
 import androidx.room.useReaderConnection
 import androidx.room.RoomDatabase
 import com.rncoding.testvineshield.core.data.local.database.scopedProtectedRoom
+import com.rncoding.testvineshield.core.data.local.database.createProtectedVineshieldDatabaseProvider
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabase
@@ -95,5 +98,29 @@ internal class NativeProtectionSessionChecks(
             } }
         }
         assertFalse(storage.hasFootprint(ProtectionDatabaseFile.Source));assertEquals(1,keys.created)
+    }
+
+    suspend fun startupOwnerPublishesOneProtectedPool() {
+        seed();val keys=Keys()
+        val provider=createProtectedVineshieldDatabaseProvider(scopedProtectedRoom(access(keys),storage.path(ProtectionDatabaseFile.Candidate),builder))
+        try {
+            assertFailsWith<IllegalStateException> { provider.requireReady() }
+            coroutineScope { val a=async { provider.initialize() };val b=async { provider.initialize() };a.await();b.await() }
+            val database=provider.requireReady();provider.initialize();assertSame(database,provider.requireReady())
+            database.useReaderConnection { c -> c.usePrepared("SELECT count(*) FROM user") {
+                assertTrue(it.step());assertEquals(2L,it.getLong(0))
+            } }
+            assertEquals(1,keys.created)
+        } finally { provider.closeAndJoin() }
+        assertFailsWith<IllegalStateException> { provider.requireReady() }
+    }
+    suspend fun startupOwnerFreshInstallationReopensWithoutNewKey() {
+        val keys=Keys()
+        suspend fun start() {
+            val provider=createProtectedVineshieldDatabaseProvider(scopedProtectedRoom(access(keys),storage.path(ProtectionDatabaseFile.Candidate),builder))
+            try { provider.initialize();provider.requireReady() } finally { provider.closeAndJoin() }
+        }
+        start();start();assertEquals(1,keys.created)
+        assertFalse(storage.hasFootprint(ProtectionDatabaseFile.Source))
     }
 }
