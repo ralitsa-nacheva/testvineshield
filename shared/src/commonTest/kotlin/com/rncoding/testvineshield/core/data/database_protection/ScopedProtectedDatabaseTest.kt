@@ -9,6 +9,7 @@ import kotlin.test.*
 class ScopedProtectedDatabaseTest {
     private class Fixture {
         val events=mutableListOf<String>();val keys=mutableListOf<OwnedDatabaseKey>()
+        var cleanupAllowed=true
         var verifies=0;var loads=0;var secondMissing=false;var secondInvalid=false
         var unknown=false;var openFailure:Throwable?=null;var closeFailure:Throwable?=null
         val mutex=Mutex()
@@ -25,6 +26,7 @@ class ScopedProtectedDatabaseTest {
                 DatabaseFileState(DatabaseFileKind.Missing),DatabaseKeyPresence.Available,
                 ProtectionJournal.Record(ProtectionSource.Fresh,ProtectionPhase.Active),
                 unrecognizedFiles=if(unknown)setOf("vineshield.unknown")else emptySet())
+            override suspend fun cleanupVerified(key:OwnedDatabaseKey):Boolean=cleanupAllowed
             override suspend fun verifyActive(key:OwnedDatabaseKey):Boolean { verifies++;events.add("verify");return !(secondInvalid && verifies==2) }
             override fun commit(expected:ProtectionJournal.Record?,next:ProtectionJournal.Record):JournalCommit=error("Must not commit")
             override suspend fun validatePlaintext():Boolean=error("Must not validate source")
@@ -90,5 +92,12 @@ class ScopedProtectedDatabaseTest {
         assertFalse(second.isCompleted);assertEquals(1,f.events.count { it=="open" })
         release.complete(Unit);a.join();b.join();assertEquals(2,f.events.count { it=="close" })
         assertEquals(2,f.events.count { it=="unlock" })
+    }
+
+    @Test fun failedCleanupCannotPublishOrOpenPool():Unit=runBlocking {
+        val f=Fixture();f.cleanupAllowed=false
+        val failure=assertFailsWith<ProtectedDatabaseNotReady> { f.lifecycle.withDatabase {} }
+        assertEquals(DatabaseProtectionOutcome.Stopped(BootstrapStop.CleanupNotConfirmed),failure.outcome)
+        assertFalse("open" in f.events);assertEquals("unlock",f.events.last());f.assertKeysClosed()
     }
 }

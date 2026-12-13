@@ -71,7 +71,8 @@ class DatabaseBootstrapInventoryRepositoryImpl internal constructor(
             val journal=if(staged.kind==ProbeKind.Missing) current else {
                 val next=decode(staged) as? ProtectionJournal.Record
                 if(next!=null && (current==ProtectionJournal.Missing || current is ProtectionJournal.Record) &&
-                    recoverableStagedTransition(current as? ProtectionJournal.Record,next)) current
+                    (recoverableStagedTransition(current as? ProtectionJournal.Record,next) ||
+                        (pendingCleanedTransition(current as? ProtectionJournal.Record,next) && obsoleteFilesAbsent(files)))) current
                 else ProtectionJournal.Invalid
             }
             val key = when (val loaded = keys.load()) {

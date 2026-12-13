@@ -41,4 +41,7 @@ class NativeProtectionSessionAndroidTest {
     @Test fun stagedInitialIntentResumesAfterSourceValidation()=fixture { it.stagedInitialIntentResumesAfterSourceValidation() }
     @Test fun stagedCopyingResumesWithoutRegeneratingKey()=fixture { it.stagedCopyingResumesWithoutRegeneratingKey() }
     @Test fun stagedActiveNeverBypassesChangedDataProof()=fixture { it.stagedActiveNeverBypassesChangedDataProof() }
+    @Test fun verifiedCleanupRecordsCleanedAndIsIdempotent()=fixture { it.verifiedCleanupRecordsCleanedAndIsIdempotent() }
+    @Test fun wrongKeyCannotDeleteObsoleteCopies()=fixture { it.wrongKeyCannotDeleteObsoleteCopies() }
+    @Test fun newProtectedWritesSurviveCleanup()=fixture { it.newProtectedWritesSurviveCleanup() }
 }

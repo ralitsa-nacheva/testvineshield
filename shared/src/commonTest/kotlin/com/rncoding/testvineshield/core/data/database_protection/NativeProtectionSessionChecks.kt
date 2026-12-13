@@ -84,7 +84,7 @@ internal class NativeProtectionSessionChecks(
         }
         assertFailsWith<IllegalStateException> { expired.requireOpen() }
         assertEquals(1,keys.created)
-        assertEquals(ProbeKind.Regular,storage.probe.read(DatabaseProtectionLayout.SOURCE,0).kind)
+        assertEquals(ProbeKind.Missing,storage.probe.read(DatabaseProtectionLayout.SOURCE,0).kind)
     }
     suspend fun freshProtectedPoolCanWriteWithoutPlaintextOriginal() {
         val keys=Keys()
@@ -172,5 +172,38 @@ internal class NativeProtectionSessionChecks(
         assertContentEquals(ProtectionJournalCodec.encode(current),storage.probe.read(DatabaseProtectionLayout.JOURNAL,97).prefix)
         assertContentEquals(ProtectionJournalCodec.encode(next),storage.probe.read(DatabaseProtectionLayout.STAGED,97).prefix)
         assertEquals(1,keys.created)
+    }
+
+    private suspend fun cleanupWith(keys:Keys,value:Byte=7)=access(keys).withSession { session ->
+        OwnedDatabaseKey(ByteArray(32){value}).use { session.cleanupVerified(it) }
+    }
+    suspend fun verifiedCleanupRecordsCleanedAndIsIdempotent() {
+        seed();val keys=Keys();assertEquals(DatabaseProtectionOutcome.VerifiedActive(true),run(keys))
+        assertTrue(cleanupWith(keys));assertTrue(obsoleteFilesAbsent(storage.probe))
+        val record=ProtectionJournalCodec.decode(storage.probe.read(DatabaseProtectionLayout.JOURNAL,97).prefix) as ProtectionJournal.Record
+        assertEquals(ProtectionPhase.Cleaned,record.phase);assertTrue(cleanupWith(keys));assertEquals(1,keys.created)
+    }
+    suspend fun wrongKeyCannotDeleteObsoleteCopies() {
+        seed();val keys=Keys();assertEquals(DatabaseProtectionOutcome.VerifiedActive(true),run(keys))
+        assertFalse(cleanupWith(keys,9))
+        assertEquals(ProbeKind.Regular,storage.probe.read(DatabaseProtectionLayout.SOURCE,0).kind)
+        assertTrue(storage.hasFootprint(ProtectionDatabaseFile.Reference))
+    }
+    suspend fun newProtectedWritesSurviveCleanup() {
+        seed();val keys=Keys();assertEquals(DatabaseProtectionOutcome.VerifiedActive(true),run(keys))
+        OwnedDatabaseKey(ByteArray(32){7}).use { key -> key.withBytes { io.github.pasichdev.sealite.SealiteKey.raw(it) }.use { secret ->
+            io.github.pasichdev.sealite.SealiteDriver(secret).use { driver ->
+                driver.open(storage.path(ProtectionDatabaseFile.Candidate)).use { it.execSQL("UPDATE user SET pass_hash='AFTER_ACTIVE'") }
+            }
+        } }
+        assertTrue(cleanupWith(keys))
+        OwnedDatabaseKey(ByteArray(32){7}).use { key -> key.withBytes { io.github.pasichdev.sealite.SealiteKey.raw(it) }.use { secret ->
+            io.github.pasichdev.sealite.SealiteDriver(secret).use { driver ->
+                driver.open(storage.path(ProtectionDatabaseFile.Candidate),1).use { c -> c.prepare("SELECT pass_hash FROM user").use {
+                    var count=0;while(it.step()) { assertEquals("AFTER_ACTIVE",it.getText(0));count++ };assertEquals(2,count)
+                } }
+            }
+        } }
+        assertTrue(obsoleteFilesAbsent(storage.probe))
     }
 }

@@ -12,7 +12,7 @@ internal fun databaseStartupIssue(outcome:DatabaseProtectionOutcome):DatabaseSta
     }
     is DatabaseProtectionOutcome.Stopped -> when(outcome.reason) {
         BootstrapStop.KeyUnavailable,BootstrapStop.MissingKey -> DatabaseStartupIssue.KeyAccess
-        BootstrapStop.IncompleteCandidate,BootstrapStop.KeyCreationUncertain,BootstrapStop.JournalNotConfirmed -> DatabaseStartupIssue.Interrupted
+        BootstrapStop.IncompleteCandidate,BootstrapStop.KeyCreationUncertain,BootstrapStop.JournalNotConfirmed,BootstrapStop.CleanupNotConfirmed -> DatabaseStartupIssue.Interrupted
         BootstrapStop.InvalidCopy,BootstrapStop.MigrationNotVerified,BootstrapStop.ActiveNotVerified -> DatabaseStartupIssue.Verification
         BootstrapStop.InvalidSessionState,BootstrapStop.ProgressLimit,BootstrapStop.OperationFailed -> DatabaseStartupIssue.Unexpected
     }

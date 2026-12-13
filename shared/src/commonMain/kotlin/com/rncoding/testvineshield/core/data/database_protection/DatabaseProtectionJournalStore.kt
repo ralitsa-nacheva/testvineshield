@@ -19,7 +19,7 @@ internal interface ProtectionJournalFiles {
 internal class DatabaseProtectionJournalStore(private val files: ProtectionJournalFiles) {
     private var live = true
     fun closeSession() { live = false }
-    fun transition(expected: ProtectionJournal.Record?, next: ProtectionJournal.Record): JournalCommit {
+    fun transition(expected: ProtectionJournal.Record?, next: ProtectionJournal.Record, resumeCleanup:Boolean=false): JournalCommit {
         if (!live) return JournalCommit.Unavailable
         if (!allowed(expected, next)) return JournalCommit.Conflict
         var started = false
@@ -31,7 +31,7 @@ internal class DatabaseProtectionJournalStore(private val files: ProtectionJourn
             if(staged) {
                 // The coordinator has just repeated the current phase's proofs. Reuse only the
                 // exact bytes it now intends to publish; never rewrite or silently discard them.
-                if(decoded!=expected || !recoverableStagedTransition(expected,next) ||
+                if(decoded!=expected || !(recoverableStagedTransition(expected,next) || (resumeCleanup && pendingCleanedTransition(expected,next))) ||
                     files.readStaged()?.contentEquals(ProtectionJournalCodec.encode(next))!=true) return JournalCommit.Uncertain
                 started=true
                 files.replaceWithStaged()

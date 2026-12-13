@@ -43,11 +43,15 @@ internal interface DatabaseProtectionSession {
 
     /** Independently reopen, verify encryption/integrity/FKs/current Room schema; never create. */
     suspend fun verifyActive(key: OwnedDatabaseKey): Boolean
+
+    /** Under exclusion, verify current protected state, remove fixed obsolete paths durably,
+     * then confirm Cleaned. Called before opening the retained application pool. */
+    suspend fun cleanupVerified(key: OwnedDatabaseKey): Boolean
 }
 
 internal enum class BootstrapStop {
     IncompleteCandidate, InvalidCopy, MigrationNotVerified, ActiveNotVerified,
-    KeyCreationUncertain, KeyUnavailable, MissingKey, JournalNotConfirmed,
+    KeyCreationUncertain, KeyUnavailable, MissingKey, JournalNotConfirmed, CleanupNotConfirmed,
     InvalidSessionState, ProgressLimit, OperationFailed
 }
 

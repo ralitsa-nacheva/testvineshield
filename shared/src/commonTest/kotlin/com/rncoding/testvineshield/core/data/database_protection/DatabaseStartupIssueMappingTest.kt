@@ -28,7 +28,7 @@ class DatabaseStartupIssueMappingTest {
             assertEquals(DatabaseStartupIssue.KeyAccess,databaseStartupIssue(DatabaseProtectionOutcome.Stopped(reason)))
     }
     @Test fun uncertainCommitsAndPartialCandidatesRequireRecovery() {
-        for(reason in listOf(BootstrapStop.KeyCreationUncertain,BootstrapStop.JournalNotConfirmed,BootstrapStop.IncompleteCandidate))
+        for(reason in listOf(BootstrapStop.KeyCreationUncertain,BootstrapStop.JournalNotConfirmed,BootstrapStop.IncompleteCandidate,BootstrapStop.CleanupNotConfirmed))
             assertEquals(DatabaseStartupIssue.Interrupted,databaseStartupIssue(DatabaseProtectionOutcome.Stopped(reason)))
     }
     @Test fun failedProofsAreReportedAsVerificationStops() {

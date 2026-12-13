@@ -38,6 +38,9 @@ internal class ScopedProtectedDatabase<T : Any>(
             val resource=try {
                 check(session.verifyActive(loaded.key)) { "Protected database revalidation failed." }
                 currentCoroutineContext().ensureActive()
+                if(!session.cleanupVerified(loaded.key)) throw ProtectedDatabaseNotReady(
+                    DatabaseProtectionOutcome.Stopped(BootstrapStop.CleanupNotConfirmed))
+                currentCoroutineContext().ensureActive()
                 open(loaded.key)
             } finally { loaded.key.close() }
             val handle=ProtectedDatabaseHandle(resource)

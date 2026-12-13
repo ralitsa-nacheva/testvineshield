@@ -2,9 +2,12 @@ package com.rncoding.testvineshield.core.data.database_protection
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
 import com.rncoding.testvineshield.core.domain.database_protection.*
 
-/** Borrowed only inside a native exclusion/journal scope. No active application Room lease yet. */
+/** Borrowed only inside native exclusion; cleanup completes before the retained Room pool opens. */
 internal class NativeDatabaseProtectionSession(
     keyRepository: DatabaseKeyRepository,
     private val inventory: DatabaseBootstrapInventoryRepository,
@@ -67,5 +70,33 @@ internal class NativeDatabaseProtectionSession(
     override suspend fun verifyActive(key: OwnedDatabaseKey): Boolean {
         requireLive();val result=backend.verifyActive(key) && backend.verifyProtectedSchema(key,schema)
         requireLive();return result
+    }
+
+    override suspend fun cleanupVerified(key:OwnedDatabaseKey):Boolean {
+        requireLive()
+        try {
+            val state=inspect()
+            if(DatabaseBootstrapPlanner.decide(state,true) !is DatabaseBootstrapDecision.VerifyActive) return false
+            val record=state.journal as? ProtectionJournal.Record ?: return false
+            if(record.phase !in listOf(ProtectionPhase.Active,ProtectionPhase.Cleaned)) return false
+            if(!verifyActive(key)) return false
+            if(record.phase==ProtectionPhase.Cleaned) return obsoleteFilesAbsent(storage.probe)
+            val files=storage as? ProtectionCleanupFiles ?: return false
+            // Validate every obsolete node before the first removal. No arbitrary path or fallback.
+            if(ProtectionCleanupLayout.names.any {
+                val node=storage.probe.read(it,0)
+                node.kind==ProbeKind.Unavailable || (it in DatabaseProtectionLayout.REFERENCE_LOCKS && node.kind==ProbeKind.Regular && node.length!=0L)
+            }) return false
+            files.confirmProtectedDurable()
+            for(name in ProtectionCleanupLayout.names) {
+                currentCoroutineContext().ensureActive();requireLive()
+                files.removeObsolete(name)
+            }
+            if(!obsoleteFilesAbsent(storage.probe) || !verifyActive(key)) return false
+            files.confirmProtectedDurable()
+            currentCoroutineContext().ensureActive();requireLive()
+            return journal.transition(record,record.copy(phase=ProtectionPhase.Cleaned),resumeCleanup=true)==JournalCommit.Confirmed
+        } catch(error:CancellationException) { throw error }
+        catch(_:Exception) { return false }
     }
 }

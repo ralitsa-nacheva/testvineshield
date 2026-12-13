@@ -60,6 +60,7 @@ class DatabaseProtectionCoordinatorTest {
         }
         override suspend fun verifyCopy(source: ProtectionSource, key: OwnedDatabaseKey) = event("verify-copy")
         override suspend fun migrateAndVerify(source: ProtectionSource, key: OwnedDatabaseKey) = event("migrate")
+        override suspend fun cleanupVerified(key:OwnedDatabaseKey):Boolean=true
         override suspend fun verifyActive(key: OwnedDatabaseKey) = event("verify-active")
         suspend fun run(): DatabaseProtectionOutcome = DatabaseProtectionCoordinator(this).run()
         fun active(phase: ProtectionPhase = ProtectionPhase.Active) {

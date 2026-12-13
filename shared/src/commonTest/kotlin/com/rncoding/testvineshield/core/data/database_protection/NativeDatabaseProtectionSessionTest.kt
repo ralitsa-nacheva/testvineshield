@@ -61,4 +61,10 @@ class NativeDatabaseProtectionSessionTest {
     @Test fun unrecordedScopeCannotCreateKey():Unit=runBlocking {
         val f=Fixture();assertFailsWith<IllegalStateException> { f.session.keys.createCandidate() };assertEquals(0,f.keyCalls)
     }
+
+    @Test fun expiredCleanupCannotTouchFiles():Unit=runBlocking {
+        val f=Fixture();f.session.expire()
+        OwnedDatabaseKey(ByteArray(32){7}).use { assertFailsWith<IllegalStateException> { f.session.cleanupVerified(it) } }
+        assertEquals(0,f.reads)
+    }
 }

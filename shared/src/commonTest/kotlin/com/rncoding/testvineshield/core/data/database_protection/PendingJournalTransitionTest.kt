@@ -55,7 +55,7 @@ class PendingJournalTransitionTest {
     @Test fun pendingCleanupCannotBeReconciledByConversionPolicy():Unit=runBlocking {
         val active=first.copy(phase=ProtectionPhase.Active);val cleaned=first.copy(phase=ProtectionPhase.Cleaned)
         assertFalse(recoverableStagedTransition(active,cleaned))
-        val f=Files();f.data[DatabaseProtectionLayout.JOURNAL]=ProtectionJournalCodec.encode(active);f.data[DatabaseProtectionLayout.STAGED]=ProtectionJournalCodec.encode(cleaned)
+        val f=Files();f.data[DatabaseProtectionLayout.SOURCE]="SQLite format 3\u0000".encodeToByteArray();f.data[DatabaseProtectionLayout.JOURNAL]=ProtectionJournalCodec.encode(active);f.data[DatabaseProtectionLayout.STAGED]=ProtectionJournalCodec.encode(cleaned)
         assertEquals(ProtectionJournal.Invalid,DatabaseBootstrapInventoryRepositoryImpl(f,keys).inspect().journal)
         assertEquals(JournalCommit.Uncertain,DatabaseProtectionJournalStore(f).transition(active,cleaned));assertEquals(0,f.renames)
     }
