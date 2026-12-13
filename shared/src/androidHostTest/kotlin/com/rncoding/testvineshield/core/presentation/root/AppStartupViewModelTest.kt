@@ -2,6 +2,8 @@ package com.rncoding.testvineshield.core.presentation.root
 
 import androidx.lifecycle.ViewModelStore
 import com.rncoding.testvineshield.core.domain.startup.AppInitializer
+import com.rncoding.testvineshield.core.domain.startup.DatabaseStartupFailure
+import com.rncoding.testvineshield.core.domain.startup.DatabaseStartupIssue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -89,5 +91,19 @@ class AppStartupViewModelTest {
         advanceUntilIdle()
         assertTrue(cancelled)
         assertEquals(AppStartupUiState.Loading, vm.uiState.value)
+    }
+
+    @Test fun protectedFailureShowsRecoveryAndCannotRepeatStickyAttempt() = runTest {
+        var calls=0
+        val vm=viewModel(AppInitializer { calls++;throw DatabaseStartupFailure(DatabaseStartupIssue.Interrupted) })
+        advanceUntilIdle()
+        assertEquals(AppStartupUiState.Recovery(DatabaseStartupIssue.Interrupted),vm.uiState.value)
+        vm.retry();advanceUntilIdle();assertEquals(1,calls)
+    }
+    @Test fun wrappedProtectedFailureUsesSafeCategoryOnly() = runTest {
+        val vm=viewModel(AppInitializer {
+            throw IllegalStateException("private path and account details",DatabaseStartupFailure(DatabaseStartupIssue.KeyAccess))
+        })
+        advanceUntilIdle();assertEquals(AppStartupUiState.Recovery(DatabaseStartupIssue.KeyAccess),vm.uiState.value)
     }
 }

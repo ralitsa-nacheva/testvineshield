@@ -977,4 +977,15 @@
     <string name="restore_confirm_help">Add the validated records to the signed-in account as new copies. Existing records and account security settings will be kept. The backup does not restore account passwords or device unlock settings. Do not retry an interrupted import until you have checked whether it completed.</string>
     <string name="restore_account_title">Have a backup from another installation?</string>
     <string name="restore_account_help">Create a local account or sign into one already on this device. Then open Account → Backup → Restore backup. You will need the separate backup passphrase. Restored records will belong to the account you are signed into; account passwords and unlock settings are not imported.</string>
+    <string name="database_recovery_title">Your records need a recovery check</string>
+    <string name="database_recovery_storage">Device storage could not be accessed reliably. Check available storage and close other apps before restarting.</string>
+    <string name="database_recovery_key">The encryption key could not be loaded or confirmed. Unlock the device before reopening the app. If this continues, keep this installation unchanged.</string>
+    <string name="database_recovery_interrupted">Database protection was interrupted or its completion could not be confirmed. A recovery check is required before records can be opened.</string>
+    <string name="database_recovery_state">The stored database state needs investigation before it can be used safely. Keep this installation and any existing backups.</string>
+    <string name="database_recovery_verification">The stored records could not be safely verified. This does not establish that they are lost. Keep this installation and any existing backups.</string>
+    <string name="database_recovery_unexpected">The protected database could not be opened safely. Keep this installation while the problem is investigated.</string>
+    <string name="database_recovery_preserved">Startup has stopped to preserve the available records. Do not clear app storage, uninstall the app, or delete database files or keys.</string>
+    <string name="database_recovery_restart">After addressing the issue, restart your device and reopen the app to run another check. Repeated restarts may not resolve a recovery stop.</string>
+    <string name="database_recovery_support">If the problem continues, report the reference below with your app version and device details. Do not share passwords, encryption keys, or database files.</string>
+    <string name="database_recovery_reference">Recovery reference: %1$s</string>
 </resources>

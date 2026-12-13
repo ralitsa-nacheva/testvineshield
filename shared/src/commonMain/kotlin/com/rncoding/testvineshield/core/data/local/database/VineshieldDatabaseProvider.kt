@@ -5,6 +5,11 @@ import com.rncoding.testvineshield.core.data.database_protection.StartupDatabase
 import com.rncoding.testvineshield.core.data.database_protection.RetainedDatabaseProvider
 import com.rncoding.testvineshield.core.data.database_protection.ScopedProtectedDatabase
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.CancellationException
+import com.rncoding.testvineshield.core.data.database_protection.ProtectedDatabaseNotReady
+import com.rncoding.testvineshield.core.data.database_protection.databaseStartupIssue
+import com.rncoding.testvineshield.core.domain.startup.DatabaseStartupFailure
+import com.rncoding.testvineshield.core.domain.startup.DatabaseStartupIssue
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -12,10 +17,14 @@ internal typealias VineshieldDatabaseProvider = RetainedDatabaseProvider<Vineshi
 
 internal fun createProtectedVineshieldDatabaseProvider(lifecycle:ScopedProtectedDatabase<ProtectedRoomResource>):VineshieldDatabaseProvider =
     RetainedDatabaseProvider { publish ->
-        lifecycle.withDatabase { handle ->
-            publish(handle.requireOpen().database)
-            awaitCancellation()
-        }
+        try {
+            lifecycle.withDatabase { handle ->
+                publish(handle.requireOpen().database)
+                awaitCancellation()
+            }
+        } catch(error:CancellationException) { throw error }
+        catch(error:ProtectedDatabaseNotReady) { throw DatabaseStartupFailure(databaseStartupIssue(error.outcome)) }
+        catch(_:Exception) { throw DatabaseStartupFailure(DatabaseStartupIssue.Unexpected) }
     }
 
 /**

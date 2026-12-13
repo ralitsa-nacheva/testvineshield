@@ -3,6 +3,7 @@ package com.rncoding.testvineshield.core.presentation.root
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rncoding.testvineshield.core.domain.startup.AppInitializer
+import com.rncoding.testvineshield.core.domain.startup.databaseStartupIssue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -23,7 +24,7 @@ class AppStartupViewModel(
     }
 
     fun retry() {
-        if (initializationJob?.isActive == true || _uiState.value == AppStartupUiState.Ready) {
+        if (initializationJob?.isActive == true || _uiState.value == AppStartupUiState.Ready || _uiState.value is AppStartupUiState.Recovery) {
             return
         }
         _uiState.value = AppStartupUiState.Loading
@@ -34,10 +35,10 @@ class AppStartupViewModel(
                 _uiState.value = AppStartupUiState.Ready
             } catch (exception: CancellationException) {
                 throw exception
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 // Display a safe message; never expose database exception text.
-                _uiState.value = AppStartupUiState.Failed
+                _uiState.value = databaseStartupIssue(error)?.let { AppStartupUiState.Recovery(it) } ?: AppStartupUiState.Failed
             }
         }
     }

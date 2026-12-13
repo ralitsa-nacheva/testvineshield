@@ -29,4 +29,5 @@ class NativeProtectionSessionIosTest {
     @Test fun freshProtectedPoolCanWriteWithoutPlaintextOriginal()=fixture { it.freshProtectedPoolCanWriteWithoutPlaintextOriginal() }
     @Test fun startupOwnerPublishesOneProtectedPool()=fixture { it.startupOwnerPublishesOneProtectedPool() }
     @Test fun startupOwnerFreshInstallationReopensWithoutNewKey()=fixture { it.startupOwnerFreshInstallationReopensWithoutNewKey() }
+    @Test fun startupSchemaDriftReportsSafeRecovery()=fixture { it.startupSchemaDriftReportsSafeRecovery() }
 }

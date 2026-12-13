@@ -37,12 +37,13 @@ fun AppRoot(
     val startupState by startupViewModel.uiState.collectAsStateWithLifecycle()
 
     Box(modifier = modifier.fillMaxSize()) {
-        when (startupState) {
+        when (val state = startupState) {
             AppStartupUiState.Loading -> LoadingScreen(stringResource(Res.string.startup_preparing_records))
             AppStartupUiState.Failed -> AuthStartupErrorScreen(
                 error = AppInitializationError,
                 onRetry = startupViewModel::retry
             )
+            is AppStartupUiState.Recovery -> DatabaseRecoveryScreen(state.issue)
             AppStartupUiState.Ready -> SessionRoot(vineyardLinks)
         }
     }

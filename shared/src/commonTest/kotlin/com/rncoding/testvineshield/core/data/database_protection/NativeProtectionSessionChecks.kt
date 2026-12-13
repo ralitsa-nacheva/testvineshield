@@ -4,6 +4,8 @@ import androidx.room.useReaderConnection
 import androidx.room.RoomDatabase
 import com.rncoding.testvineshield.core.data.local.database.scopedProtectedRoom
 import com.rncoding.testvineshield.core.data.local.database.createProtectedVineshieldDatabaseProvider
+import com.rncoding.testvineshield.core.domain.startup.DatabaseStartupFailure
+import com.rncoding.testvineshield.core.domain.startup.DatabaseStartupIssue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -122,5 +124,19 @@ internal class NativeProtectionSessionChecks(
         }
         start();start();assertEquals(1,keys.created)
         assertFalse(storage.hasFootprint(ProtectionDatabaseFile.Source))
+    }
+
+    suspend fun startupSchemaDriftReportsSafeRecovery() {
+        seed()
+        BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source)).use { it.execSQL("ALTER TABLE user ADD COLUMN unreviewed TEXT") }
+        val keys=Keys()
+        val provider=createProtectedVineshieldDatabaseProvider(scopedProtectedRoom(access(keys),storage.path(ProtectionDatabaseFile.Candidate),builder))
+        try {
+            val failure=assertFailsWith<DatabaseStartupFailure> { provider.initialize() }
+            assertEquals(DatabaseStartupIssue.Verification,failure.issue)
+            assertEquals(0,keys.created)
+            assertEquals(ProbeKind.Missing,storage.probe.read(DatabaseProtectionLayout.JOURNAL,0).kind)
+            assertFalse(storage.hasFootprint(ProtectionDatabaseFile.Candidate))
+        } finally { provider.closeAndJoin() }
     }
 }
