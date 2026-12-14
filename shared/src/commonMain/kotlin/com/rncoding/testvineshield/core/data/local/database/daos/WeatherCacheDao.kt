@@ -68,7 +68,7 @@ interface WeatherCacheDao {
             parent.timeZone==request.timeZone && generation(request.vineyardId)==request.generation &&
             status(request.vineyardId,request.kind)?.let { it.token==request.token && it.state=="started" }==true
     }
-    @Query("SELECT MIN(w.timestamp) AS 'first',MAX(w.timestamp) AS 'last',COUNT(*) AS 'count' FROM weather_history w JOIN weather_history_source p ON p.weather_id=w.weather_id JOIN weather_source g ON g.vineyard_id=w.vineyard_id AND g.generation=p.generation WHERE w.vineyard_id=:id")
+    @Query("SELECT MIN(w.timestamp) AS `first`,MAX(w.timestamp) AS `last`,COUNT(*) AS `count` FROM weather_history w JOIN weather_history_source p ON p.weather_id=w.weather_id JOIN weather_source g ON g.vineyard_id=w.vineyard_id AND g.generation=p.generation WHERE w.vineyard_id=:id")
     suspend fun coverage(id: Long): WeatherCacheCoverage
     @Transaction
     suspend fun completeHistory(request: WeatherCacheRequest,rows: List<WeatherHistoryEntity>,now: Long): Int? {

@@ -390,7 +390,10 @@
   "sources": {
     "gradle/libs.versions.toml": "1e5033fad08da3c0a16aefb3557fc95c0644f06d4017ec7ae8a92575a9545949",
     "shared/build.gradle.kts": "4899e12d7d97ed1ebf019f71a45fe5d8dc5e418ddddeae32c55561b177363b9b",
-    "shared/src/androidDeviceTest/kotlin/com/rncoding/testvineshield/core/data/backup/BackupRestoreIntegrationTest.kt": "2ff4a9333448a26ed1a6bc2acd28e22851bddf02d6fcc8d23539b430a7cbb4fb",
+    "shared/src/androidDeviceTest/kotlin/com/rncoding/testvineshield/core/data/backup/BackupRestoreIntegrationTest.kt": [
+      "2ff4a9333448a26ed1a6bc2acd28e22851bddf02d6fcc8d23539b430a7cbb4fb",
+      "a69cdfc8730b4620b74060004bab23cb56c80c34cbb369a51d8c52d026e80b1f"
+    ],
     "shared/src/androidDeviceTest/kotlin/com/rncoding/testvineshield/core/data/backup/BackupSnapshotIntegrationTest.kt": "c62d9565c61c89e5491b1ff5ecf280975c8f65575f041946fa901c404408a0cb",
     "shared/src/androidDeviceTest/kotlin/com/rncoding/testvineshield/core/data/backup/crypto/AndroidBackupCipherDeviceTest.kt": "979414e53c85cf91094f9cdcb8994b9d4ee1db25da5fb6688365db7c587b8cee",
     "shared/src/androidDeviceTest/kotlin/com/rncoding/testvineshield/core/data/database_protection/AndroidDatabaseKeyStoreTest.kt": "6e271127b321757680422a1b10cbf20a939875c333c8270e187e1efed80cc6a4",
@@ -403,7 +406,10 @@
     "shared/src/androidDeviceTest/kotlin/com/rncoding/testvineshield/core/worker/WeatherHistoryRiskWorkerInitializationTest.kt": "63cf6f763828c1743778ab463409ca2709035f1641730e7b45c35ad259627479",
     "shared/src/androidHostTest/kotlin/com/rncoding/testvineshield/core/data/backup/crypto/AndroidBackupCipherTest.kt": "b0166dc557397a90906fbaddbd772b48f1f8e535b65e00f46024549a8c898a85",
     "shared/src/androidHostTest/kotlin/com/rncoding/testvineshield/core/presentation/backup/RestoreViewModelTest.kt": "818c47c6caff568e80ac88d48947f69e6de759bef4ef59a0dc68a83bb0d3cd1c",
-    "shared/src/androidHostTest/kotlin/com/rncoding/testvineshield/core/presentation/root/AppStartupViewModelTest.kt": "12d90b8e01a5dc75619dd733dbb63d750f3761f949c3cd8444a3a284cc837b29",
+    "shared/src/androidHostTest/kotlin/com/rncoding/testvineshield/core/presentation/root/AppStartupViewModelTest.kt": [
+      "12d90b8e01a5dc75619dd733dbb63d750f3761f949c3cd8444a3a284cc837b29",
+      "908ce61ec64b60343a43a43d42c6267a2188106ee757c76c34bc090a81643b08"
+    ],
     "shared/src/androidMain/kotlin/com/rncoding/testvineshield/core/data/database_protection/AndroidDatabaseKeyStore.kt": "ecbdd7df1b45d1aa71fe618566d1a1c239615c9a15319ce1c42528fe64249cbf",
     "shared/src/androidMain/kotlin/com/rncoding/testvineshield/core/data/database_protection/AndroidDatabaseProtectionInventory.kt": "9254f5be57b31f5b3b8d695d4eec45c240fe30bb61af95ca8067d0bff82dc56f",
     "shared/src/androidMain/kotlin/com/rncoding/testvineshield/core/data/database_protection/AndroidNativeProtectionAccess.kt": "3ed9c286b39b5e42f76b414f9076cfee5166cd86aa84cf00372f8aa61b9e1457",
@@ -554,7 +560,10 @@
     "shared/src/commonMain/kotlin/com/rncoding/testvineshield/core/presentation/root/AppStartupUiState.kt": "5f2e35a0c4c67daf52778597dd4c1538acfa59f16e5c6283786e2070643ae39f",
     "shared/src/commonMain/kotlin/com/rncoding/testvineshield/core/presentation/root/AppStartupViewModel.kt": "ccea0283925ce182caa357e36d0e77cb77719758d3acd42086e1946016d58d89",
     "shared/src/commonMain/kotlin/com/rncoding/testvineshield/core/presentation/root/DatabaseRecoveryScreen.kt": "a96cb534a20051695afdf85bdba6d93f71877659c00b7b9205b2242fcf490a09",
-    "shared/src/commonMain/kotlin/com/rncoding/testvineshield/di/CommonModule.kt": "fd42b57847724e49c942184486e8d00103a3915b98deaf68d69d6f405967ae73",
+    "shared/src/commonMain/kotlin/com/rncoding/testvineshield/di/CommonModule.kt": [
+      "fd42b57847724e49c942184486e8d00103a3915b98deaf68d69d6f405967ae73",
+      "360c821cabc355a7e10ae519aa194ce3db0a99e331df387877dcc9e067542a1d"
+    ],
     "shared/src/commonTest/kotlin/com/rncoding/testvineshield/core/data/backup/BackupArchiveCodecTest.kt": "61008536f3d3909bfc8d7a00b52c50953e9e30db167e552def0ae607ec37da3c",
     "shared/src/commonTest/kotlin/com/rncoding/testvineshield/core/data/backup/BackupImportValidationTest.kt": "9860ff8b92c6c420c42abcb2d5a45c3b1db543464472c0b6964243d8f078273a",
     "shared/src/commonTest/kotlin/com/rncoding/testvineshield/core/data/backup/BackupPayloadCodecTest.kt": "4a765afcc3f637b277f194b97b4bb331c641e71ff92291ba0c4bd9eaf65380b4",
