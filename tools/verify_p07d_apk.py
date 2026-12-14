@@ -29,6 +29,21 @@ def apk(path,data=None,aligned=True,compressed=False,manifest=True,name='lib/arm
   if manifest:z.writestr('AndroidManifest.xml',b'synthetic; manifest is deliberately not parsed')
   for n,b in extra_entries:z.writestr(n,b)
  return path
+fixture=Path(__file__).parent/'fixtures/p07d1_reported_relro_headers.json'
+if not fixture.is_file():raise SystemExit('Missing fixtures/p07d1_reported_relro_headers.json; copy all P07D1 changes/tools files preserving folders.')
+FACTS=json.loads(fixture.read_text(encoding='utf-8'))['libraries']
+def reported_prefix(row):
+    # Only relevant program headers are reconstructed; this is deliberately not the original .so.
+    bits=2 if row['elf_bits']==64 else 1;header=64 if bits==2 else 52;ps=56 if bits==2 else 32
+    entries=[(1,x) for x in row['load_segments']]+[(0x6474e552,x) for x in row['relro_segments']]
+    result=bytearray(min(row['bytes'],m.MAX_HEADER));ident=b'\x7fELF'+bytes([bits,1,1])+bytes(9)
+    struct.pack_into('<16sHHIQQQIHHHHHH' if bits==2 else '<16sHHIIIIIHHHHHH',result,0,ident,3,row['machine'],1,0,header,0,0,header,ps,len(entries),0,0,0)
+    for i,(kind,x) in enumerate(entries):
+        fields=(kind,6 if x['writable'] else 4,x['offset'],x['virtual_address'],0,x['file_bytes'],x['memory_bytes'],x['alignment'])
+        if bits==2:struct.pack_into('<IIQQQQQQ',result,header+i*ps,*fields)
+        else:
+            kind,flags,off,addr,phys,files,mem,align=fields;struct.pack_into('<IIIIIIII',result,header+i*ps,kind,off,addr,phys,files,mem,flags,align)
+    return result
 class Checks(unittest.TestCase):
  def setUp(self):self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
  def inspect(self,**kwargs):return m.inspect_apk(apk(self.root/'input.apk',**kwargs))
@@ -107,6 +122,34 @@ class Checks(unittest.TestCase):
   path=apk(self.root/'locator.apk');data=bytearray(path.read_bytes());i=data.rfind(b'PK\x05\x06')
   data[i:i]=struct.pack('<4sIQI',b'PK\x06\x07',0,0,1);path.write_bytes(data)
   self.assertIn('ZIP64_directory_unsupported',m.inspect_apk(path)['problem_codes'])
+ def test_reported_arm64_graphics_padding_passes(self):
+  row=next(x for x in FACTS if x['abi']=='arm64-v8a');r=m.elf(reported_prefix(row),row['bytes'],row['abi'])
+  self.assertFalse(r['alignment_problems']);self.assertEqual(48,r['relro_diagnostics'][0]['padding_beyond_LOAD_bytes'])
+ def test_reported_x86_64_graphics_padding_passes(self):
+  row=next(x for x in FACTS if x['abi']=='x86_64');r=m.elf(reported_prefix(row),row['bytes'],row['abi'])
+  self.assertFalse(r['alignment_problems']);self.assertEqual(3480,r['relro_diagnostics'][0]['padding_beyond_LOAD_bytes'])
+ def test_padded_relro_with_writable_bytes_in_next_protected_page_is_rejected(self):
+  row=json.loads(json.dumps(FACTS[0]));x=row['load_segments'][-1];x.update(virtual_address=25000,offset=25000%16384)
+  prefix=reported_prefix(row)
+  self.assertIn('RELRO_next_writable_LOAD_shares_trailing_page',m.elf(prefix,row['bytes'],row['abi'])['alignment_problems'])
+ def test_writable_prefix_before_relro_is_rejected(self):
+  segments=[load(),load(off=0x1000,addr=0x5000,files=0x800,mem=0x800,flags=6),(0x6474e552,4,0x1100,0x5100,0,0x100,0x700,1)]
+  self.assertIn('RELRO_prefix_writable_data_in_16KiB_page',self.decode(binary(segments=segments))['alignment_problems'])
+ def test_padding_cannot_cover_another_declared_load(self):
+  row=json.loads(json.dumps(FACTS[0]));x=row['load_segments'][-1];x.update(virtual_address=24550,offset=24550%16384)
+  self.assertIn('RELRO_padding_range_unverified',m.elf(reported_prefix(row),row['bytes'],row['abi'])['alignment_problems'])
+ def test_padding_cannot_grow_beyond_alignment_envelope(self):
+  row=json.loads(json.dumps(FACTS[0]));row['relro_segments'][0]['memory_bytes']=10000
+  self.assertIn('RELRO_padding_range_unverified',m.elf(reported_prefix(row),row['bytes'],row['abi'])['alignment_problems'])
+ def test_relro_file_mapping_mismatch_remains_unverified(self):
+  row=json.loads(json.dumps(FACTS[0]));row['relro_segments'][0]['offset']+=1
+  self.assertIn('RELRO_containment_unverified',m.elf(reported_prefix(row),row['bytes'],row['abi'])['alignment_problems'])
+ def test_reported_padded_layouts_pass_full_synthetic_apk_path(self):
+  for row in FACTS:
+   with self.subTest(abi=row['abi']):
+    r=self.inspect(data=bytes(reported_prefix(row)),name='lib/'+row['abi']+'/libsealite_jni.so')
+    self.assertTrue(r['static_checks_ready_for_review'],r['problem_codes'])
+    self.assertEqual('P07D1',r['inspector_revision'])
  def test_exclusive_cli_output_and_input_remain_unchanged(self):
   path=apk(self.root/'valid.apk');before=path.read_bytes();output=self.root/'report.json'
   cmd=[sys.executable,'-I',str(p),'--apk',str(path),'--output',str(output)]

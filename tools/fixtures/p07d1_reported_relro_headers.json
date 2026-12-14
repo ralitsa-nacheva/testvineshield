@@ -1,0 +1,93 @@
+{
+  "scope": "Reported program-header facts from p07d-apk-04.json, not library bytes or runtime evidence. Original SHA256 labels identify reported libraries; reconstructed test prefixes do not hash to them.",
+  "libraries": [
+    {
+      "path": "lib/arm64-v8a/libandroidx.graphics.path.so",
+      "abi": "arm64-v8a",
+      "bytes": 10096,
+      "sha256": "41e9a793c43a0f4fddb19e33f346bace464f30f888ba7b9eaf96294ea115bfb6",
+      "elf_bits": 64,
+      "machine": 183,
+      "load_segments": [
+        {
+          "offset": 0,
+          "virtual_address": 0,
+          "file_bytes": 7232,
+          "memory_bytes": 7232,
+          "alignment": 16384,
+          "writable": false
+        },
+        {
+          "offset": 7232,
+          "virtual_address": 23616,
+          "file_bytes": 912,
+          "memory_bytes": 912,
+          "alignment": 16384,
+          "writable": true
+        },
+        {
+          "offset": 8144,
+          "virtual_address": 40912,
+          "file_bytes": 0,
+          "memory_bytes": 16,
+          "alignment": 16384,
+          "writable": true
+        }
+      ],
+      "relro_segments": [
+        {
+          "offset": 7232,
+          "virtual_address": 23616,
+          "file_bytes": 912,
+          "memory_bytes": 960,
+          "alignment": 1,
+          "writable": false
+        }
+      ]
+    },
+    {
+      "path": "lib/x86_64/libandroidx.graphics.path.so",
+      "abi": "x86_64",
+      "bytes": 10760,
+      "sha256": "4e56c996f13670e70082658de7880c4020eabf4f25e43387f88ed78a713fc9f0",
+      "elf_bits": 64,
+      "machine": 62,
+      "load_segments": [
+        {
+          "offset": 0,
+          "virtual_address": 0,
+          "file_bytes": 7872,
+          "memory_bytes": 7872,
+          "alignment": 16384,
+          "writable": false
+        },
+        {
+          "offset": 7872,
+          "virtual_address": 24256,
+          "file_bytes": 936,
+          "memory_bytes": 936,
+          "alignment": 16384,
+          "writable": true
+        },
+        {
+          "offset": 8808,
+          "virtual_address": 41576,
+          "file_bytes": 0,
+          "memory_bytes": 16,
+          "alignment": 16384,
+          "writable": true
+        }
+      ],
+      "relro_segments": [
+        {
+          "offset": 7872,
+          "virtual_address": 24256,
+          "file_bytes": 936,
+          "memory_bytes": 4416,
+          "alignment": 1,
+          "writable": false
+        }
+      ]
+    }
+  ]
+}

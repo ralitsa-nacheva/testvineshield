@@ -20,6 +20,41 @@ def digest_file(path):
     with path.open('rb') as f:
         for chunk in iter(lambda:f.read(1024*1024),b''):h.update(chunk)
     return h.hexdigest()
+def relro_analysis(loads,relro):
+    """Check actual writable ranges against rounded protection pages, allowing unmapped tail padding.
+    Not a complete Android linker simulation (segment/VMA extension and compat mode are external).
+    """
+    problems=[];details=[]
+    for r in relro:
+        start=r['virtual_address'];end=start+r['memory_bytes']
+        if r['memory_bytes']==0:continue
+        protected_start=start//PAGE*PAGE;protected_end=(end+PAGE-1)//PAGE*PAGE
+        # RELRO's file-backed part must map into one writable LOAD with matching file/VA geometry.
+        witnesses=[x for x in loads if x['writable'] and x['virtual_address']<=start<x['virtual_address']+x['memory_bytes']
+            and x['offset']<=r['offset'] and r['offset']+r['file_bytes']<=x['offset']+x['file_bytes']
+            and start-x['virtual_address']==r['offset']-x['offset']]
+        detail={'start':start,'end':end,'protected_start':protected_start,'protected_end':protected_end}
+        details.append(detail)
+        if len(witnesses)!=1:
+            problems.append('RELRO_containment_unverified');continue
+        witness=witnesses[0];load_end=witness['virtual_address']+witness['memory_bytes']
+        detail['writable_LOAD_end']=load_end;detail['padding_beyond_LOAD_bytes']=max(0,end-load_end)
+        if end>load_end:
+            # Linkers can round p_memsz beyond the final declared bytes. Accept only bounded padding
+            # within the LOAD's alignment envelope, with no other declared LOAD occupying that tail.
+            boundary=max(PAGE,witness['alignment'])
+            if end>((load_end+boundary-1)//boundary)*boundary or any(
+                x is not witness and x['memory_bytes'] and max(load_end,x['virtual_address'])<min(end,x['virtual_address']+x['memory_bytes']) for x in loads):
+                problems.append('RELRO_padding_range_unverified')
+        for x in loads:
+            if not x['writable'] or x['memory_bytes']==0:continue
+            lo=max(protected_start,x['virtual_address']);hi=min(protected_end,x['virtual_address']+x['memory_bytes'])
+            if lo>=hi:continue
+            if lo<min(hi,start):problems.append('RELRO_prefix_writable_data_in_16KiB_page')
+            if max(lo,end)<hi:
+                problems.append('RELRO_trailing_writable_data_in_16KiB_page' if x is witness else 'RELRO_next_writable_LOAD_shares_trailing_page')
+    return sorted(set(problems)),details
+
 def elf(prefix,size,abi):
     require(len(prefix)>=16 and prefix[:4]==b'\x7fELF','not_ELF')
     bits=prefix[4];require(bits in (1,2) and prefix[5]==1 and prefix[6]==1,'unsupported_ELF_encoding')
@@ -44,16 +79,9 @@ def elf(prefix,size,abi):
     require(loads,'missing_LOAD_segment')
     problems=[]
     if any(x['alignment']<PAGE for x in loads):problems.append('LOAD_alignment_below_16KiB')
-    for r in relro:
-        if r['memory_bytes']==0:continue
-        end=r['virtual_address']+r['memory_bytes']
-        containers=[x for x in loads if x['writable'] and x['virtual_address']<=r['virtual_address'] and end<=x['virtual_address']+x['memory_bytes']]
-        if not containers:problems.append('RELRO_containment_unverified');continue
-        if end%PAGE and any(x['virtual_address']+x['memory_bytes']>end for x in containers):
-            problems.append('RELRO_trailing_writable_data_in_16KiB_page')
-        if end%PAGE and any(x['writable'] and end<=x['virtual_address']<((end+PAGE-1)//PAGE)*PAGE and x['memory_bytes'] for x in loads):
-            problems.append('RELRO_next_writable_LOAD_shares_trailing_page')
-    return {'elf_bits':64 if bits==2 else 32,'machine':h[2],'load_segments':loads,'relro_segments':relro,
+    relro_problems,diagnostics=relro_analysis(loads,relro)
+    problems.extend(relro_problems)
+    return {'elf_bits':64 if bits==2 else 32,'machine':h[2],'load_segments':loads,'relro_segments':relro,'relro_diagnostics':diagnostics,
             'alignment_problems':sorted(set(problems))}
 
 def local_data_offset(stream,info,apk_size):
@@ -84,7 +112,7 @@ def bounded_zip_directory(path,size):
     require(x[6]+x[5]<=size-len(tail)+i,'ZIP_directory_out_of_bounds')
 
 def inspect_apk(path):
-    result={'schema':1,'stage':'P07D','collected_at_utc':datetime.now(timezone.utc).isoformat(),
+    result={'schema':1,'stage':'P07D','inspector_revision':'P07D1','collected_at_utc':datetime.now(timezone.utc).isoformat(),
       'apk_sha256':None,'apk_bytes':None,'native_libraries':[],'problem_codes':[],
       'static_checks_ready_for_review':False,'runtime_16KiB_acceptance':'not_determined',
       'installed_binary_provenance':'not_collected','signature_manifest_AAB_acceptance':'not_checked',
