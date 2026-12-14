@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "baseline": "P06N accepted by user report; exact native matrix pending",
+  "baseline": "P07A Android source/report review accepted 14 December 2026; P07B controlled interruption tests added; manual/native platform matrix remains open",
   "required": {
     "host": {
       "com.rncoding.testvineshield.core.data.database_protection.DatabaseKeyRepositoryTest": [
@@ -384,6 +384,19 @@
       ],
       "com.rncoding.testvineshield.core.data.backup.crypto.AndroidBackupCipherDeviceTest": [
         "providerAvailabilityDoesNotTriggerAnAlgorithmDowngrade"
+      ],
+      "com.rncoding.testvineshield.core.data.database_protection.ProtectionInterruptionAndroidTest": [
+        "beforeCopyRestartsWithoutReplacingKey",
+        "completedCopyBeforeMarkerResumes",
+        "copyingMarkerRestartsWithBothAccounts",
+        "verifiedMarkerRepeatsProofOnRestart",
+        "completedMigrationBeforeActivationResumes",
+        "activeMarkerRestartsWithoutRecopying",
+        "missingKeyStopsWithoutOverwritingFiles",
+        "unavailableKeyStopsWithoutOverwritingFiles",
+        "wrongKeyStopsWithoutOverwritingFiles",
+        "emptyCandidateInterruptionPreservesRecoveryState",
+        "completedCleanupBeforeCallerReturnsReopensCleaned"
       ]
     }
   },
@@ -590,6 +603,9 @@
     "shared/src/iosMain/kotlin/com/rncoding/testvineshield/core/data/database_protection/IosProtectionBackendStorage.kt": "c0795f7fbe7f4fa285c22411fe9467babf540889b9e10b941c386e4547e5acea",
     "shared/src/iosMain/kotlin/com/rncoding/testvineshield/core/data/database_protection/IosProtectionJournal.kt": "96dc86545bc0c31e7fb72fc5c2174e914017c176d120c25fc5bc78d87a570008",
     "shared/src/iosMain/kotlin/com/rncoding/testvineshield/core/data/local/database/IosProtectedDatabaseProvider.kt": "a56920322e6aeec46854675741b9bd2fcdbf432669b8830f7f51890eab8062e5",
-    "shared/src/iosMain/kotlin/com/rncoding/testvineshield/di/IosModule.kt": "71ba21616584b13b09d19296dc7f70c72062237a3ae738a46491eeb1a60e6f39"
+    "shared/src/iosMain/kotlin/com/rncoding/testvineshield/di/IosModule.kt": "71ba21616584b13b09d19296dc7f70c72062237a3ae738a46491eeb1a60e6f39",
+    "shared/src/commonTest/kotlin/com/rncoding/testvineshield/core/data/database_protection/ProtectionInterruptionChecks.kt": "164e5c0fc9103bc3a35f167d55754801899f2ba347de0417694f1378dcb48b35",
+    "shared/src/androidDeviceTest/kotlin/com/rncoding/testvineshield/core/data/database_protection/ProtectionInterruptionAndroidTest.kt": "65c2010c8ea7c2b8c8cfa1f8b16e0c549b6ad794dd9e8cbe070c83b1f73fde92",
+    "shared/src/iosTest/kotlin/com/rncoding/testvineshield/core/data/database_protection/ProtectionInterruptionIosTest.kt": "edc7fffa03622a06555c3b61eb556cb260c75177dec085cf046c6a56ff18a57c"
   }
 }
