@@ -14,6 +14,12 @@ internal interface BackupDocumentReader {
     /** Window scoped. Permission is a fast thread-safe session/cancellation check, never a DB query. */
     suspend fun read(mayRead: () -> Boolean): BackupReadResult
 }
+/** Selection belongs to the system picker; reading starts only after it returns a document.
+ * Original readers remain usable for injected test/legacy adapters. Native readers report progress. */
+internal interface ProgressBackupDocumentReader : BackupDocumentReader {
+    suspend fun readWithProgress(mayRead: () -> Boolean, onReading: () -> Unit): BackupReadResult
+    override suspend fun read(mayRead: () -> Boolean): BackupReadResult = readWithProgress(mayRead, {})
+}
 @Composable
 internal expect fun rememberBackupDocumentReader(): BackupDocumentReader
 

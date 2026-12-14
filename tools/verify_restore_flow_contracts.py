@@ -72,6 +72,20 @@ class Contracts(unittest.TestCase):
    self.assertNotIn('backup_restore_pending',resource)
    self.assertIn('name="restore_account_help"',resource)
    self.assertIn('name="restore_conflict_help"',resource)
+ def test_picker_and_reading_controls_have_distinct_ownership(self):
+  self.assertIn('interface ProgressBackupDocumentReader : BackupDocumentReader',READER)
+  self.assertIn('reader is ProgressBackupDocumentReader',VM)
+  self.assertIn('phase=RestorePhase.Reading',VM)
+  self.assertIn('stillCurrent(token,session) && !_state.value.cancelling',VM)
+  self.assertIn('if(state.phase!=RestorePhase.Selecting)',SCREEN)
+  self.assertIn('restore_picker_cancel_help',SCREEN);self.assertIn('restore_clear_file',SCREEN)
+  self.assertIn('restore_reading',SCREEN)
+  for source in (ANDROID,IOS):
+   self.assertIn('object: ProgressBackupDocumentReader',source)
+   self.assertEqual(1,source.count('onReading()'))
+   self.assertLess(source.index('onReading()'),source.index('val bytes=withContext('))
+  self.assertLess(ANDROID.index('selection.await()'),ANDROID.index('onReading()'))
+  self.assertLess(IOS.index('} ?: return@async BackupReadResult.Cancelled'),IOS.index('onReading()'))
  def test_singleton_engine_and_restore_viewmodel_bound(self):
   di=text(CORE.parent/'di/CommonModule.kt')
   self.assertEqual(1,di.count('single<com.rncoding.testvineshield.core.domain.backup.BackupRestoreEngine>'))

@@ -49,6 +49,7 @@ internal fun RestoreScreenRoot(ownerId: Long,onBack: () -> Unit,onBusyChanged: (
             .verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Text(stringResource(Res.string.restore_scope_help))
             InfoHelp(title=stringResource(Res.string.restore_safety_title),text=stringResource(Res.string.restore_safety_help))
+            Text(stringResource(Res.string.restore_picker_cancel_help))
             OutlinedButton(enabled=!state.busy,modifier=Modifier.fillMaxWidth(),onClick=userAction {confirm=false;keyboard?.hide();vm.select(reader);onBusyChanged(vm.state.value.busy)}) {
                 Text(stringResource(Res.string.restore_select_file))
             }
@@ -63,6 +64,9 @@ internal fun RestoreScreenRoot(ownerId: Long,onBack: () -> Unit,onBusyChanged: (
                     modifier=Modifier.fillMaxWidth())
                 Button(modifier=Modifier.fillMaxWidth(),onClick=userAction {keyboard?.hide();vm.validateArchive();onBusyChanged(vm.state.value.busy)}) {
                     Text(stringResource(Res.string.restore_preview_action))
+                }
+                OutlinedButton(modifier=Modifier.fillMaxWidth(),onClick=userAction {keyboard?.hide();vm.cancel()}) {
+                    Text(stringResource(Res.string.restore_clear_file))
                 }
             }
             state.preview?.let {preview ->
@@ -93,15 +97,19 @@ internal fun RestoreScreenRoot(ownerId: Long,onBack: () -> Unit,onBusyChanged: (
                 TextButton(onClick=userAction(vm::cancel)) {Text(stringResource(Res.string.restore_discard_preview))}
             }
             if(state.busy) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(state.phase!=RestorePhase.Selecting) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(stringResource(when {
                     state.cancelling -> Res.string.backup_cancelling
                     state.phase==RestorePhase.Selecting -> Res.string.restore_selecting
+                    state.phase==RestorePhase.Reading -> Res.string.restore_reading
                     state.phase==RestorePhase.Importing -> Res.string.restore_importing
                     else -> Res.string.restore_validating
                 }))
-                OutlinedButton(enabled=!state.cancelling,modifier=Modifier.fillMaxWidth(),onClick=userAction(vm::cancel)) {
-                    Text(stringResource(Res.string.cancel_action))
+                // The system picker owns its Back/Cancel controls while it covers this screen.
+                if(state.phase!=RestorePhase.Selecting) {
+                    OutlinedButton(enabled=!state.cancelling,modifier=Modifier.fillMaxWidth(),onClick=userAction(vm::cancel)) {
+                        Text(stringResource(Res.string.cancel_action))
+                    }
                 }
             }
             state.error?.let {error ->

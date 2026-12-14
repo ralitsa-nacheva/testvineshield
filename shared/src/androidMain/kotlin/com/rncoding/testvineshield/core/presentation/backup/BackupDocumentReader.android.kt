@@ -20,8 +20,8 @@ internal actual fun rememberBackupDocumentReader(): BackupDocumentReader {
         val request=pending;pending=null;pickerInFlight=false;request?.complete(uri)
     }
     return remember(resolver,scope,launcher) {
-        object: BackupDocumentReader {
-            override suspend fun read(mayRead: () -> Boolean): BackupReadResult {
+        object: ProgressBackupDocumentReader {
+            override suspend fun readWithProgress(mayRead: () -> Boolean, onReading: () -> Unit): BackupReadResult {
                 var ownedBytes: ByteArray?=null
                 var delivered=false
                 val task=scope.async {
@@ -35,6 +35,8 @@ internal actual fun rememberBackupDocumentReader(): BackupDocumentReader {
                         launcher.launch(arrayOf("*/*"));launched=true
                         val uri=selection.await() ?: return@async BackupReadResult.Cancelled
                         if(!mayRead()) return@async BackupReadResult.Interrupted
+                        currentCoroutineContext().ensureActive()
+                        onReading()
                         val bytes=withContext(Dispatchers.IO) {
                             val context=currentCoroutineContext()
                             val stream=resolver.openInputStream(uri) ?: error("No input stream")

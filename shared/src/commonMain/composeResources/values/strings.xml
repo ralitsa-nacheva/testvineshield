@@ -988,4 +988,8 @@
     <string name="database_recovery_restart">After addressing the issue, restart your device and reopen the app to run another check. Repeated restarts may not resolve a recovery stop.</string>
     <string name="database_recovery_support">If the problem continues, report the reference below with your app version and device details. Do not share passwords, encryption keys, or database files.</string>
     <string name="database_recovery_reference">Recovery reference: %1$s</string>
+    <!-- P07C1 file-picker cancellation guidance -->
+    <string name="restore_picker_cancel_help">In the file chooser, use Back or its Cancel button to return without choosing a backup.</string>
+    <string name="restore_reading">Reading the selected backup… You can cancel this step.</string>
+    <string name="restore_clear_file">Clear selected file</string>
 </resources>

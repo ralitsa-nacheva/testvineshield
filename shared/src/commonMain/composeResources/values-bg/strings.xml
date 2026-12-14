@@ -988,4 +988,8 @@
     <string name="database_recovery_restart">След като отстраните причината, рестартирайте устройството и отворете приложението отново за нова проверка. Многократното рестартиране може да не реши проблема с възстановяването.</string>
     <string name="database_recovery_support">Ако проблемът продължи, съобщете кода по-долу заедно с версията на приложението и данните за устройството. Не споделяйте пароли, ключове за шифроване или файлове на базата данни.</string>
     <string name="database_recovery_reference">Код за възстановяване: %1$s</string>
+    <!-- P07C1 file-picker cancellation guidance -->
+    <string name="restore_picker_cancel_help">В прозореца за избор на файл използвайте Назад или неговия бутон Отказ, за да се върнете, без да избирате архив.</string>
+    <string name="restore_reading">Избраният архив се прочита… Можете да отмените тази стъпка.</string>
+    <string name="restore_clear_file">Изчисти избрания файл</string>
 </resources>

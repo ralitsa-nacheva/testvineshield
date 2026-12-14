@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "baseline": "P07A Android source/report review accepted 14 December 2026; P07B controlled interruption tests added; manual/native platform matrix remains open",
+  "baseline": "P07C tests/8 manual cases pass by user report14Dec2026; C-02 cancellation UX pending retest. P07C1 picker/reading distinction and clear-file fix; exact P07C JSON not supplied",
   "required": {
     "host": {
       "com.rncoding.testvineshield.core.data.database_protection.DatabaseKeyRepositoryTest": [
@@ -258,6 +258,12 @@
         "independentVectorsMatchJceIncludingUnicodeAndEmbeddedNul",
         "productionEntropyChangesEnvelopeAndDoesNotNeedDeviceKeystore",
         "wrongPassphraseAndModifiedAuthenticatedBytesCannotOpen"
+      ],
+      "com.rncoding.testvineshield.core.presentation.backup.RestoreSelectionCancellationTest": [
+        "pickerBackgroundIsAllowedAndChosenFileEntersReading",
+        "pickerCancelReturnsIdleAndNextSelectedFileCanBeCleared",
+        "readingCancelRejectsLateBytesAndBlocksOverlappingSelection",
+        "backgroundDuringReadingCancelsUnlikeExternalPicker"
       ]
     },
     "device": {
@@ -397,6 +403,13 @@
         "wrongKeyStopsWithoutOverwritingFiles",
         "emptyCandidateInterruptionPreservesRecoveryState",
         "completedCleanupBeforeCallerReturnsReopensCleaned"
+      ],
+      "com.rncoding.testvineshield.core.data.backup.ProtectedRestoreAndroidTest": [
+        "completeGraphRestoresAcrossKeysAndSurvivesReopen",
+        "wrongPassphraseTamperAndTruncationDoNotWrite",
+        "lateEncryptedTransactionFailureRollsBackAndCanBeRestaged",
+        "previewCannotBeReusedAfterProtectedPoolReopens",
+        "changedSessionCannotCommitIntoProtectedDestination"
       ]
     }
   },
@@ -606,6 +619,19 @@
     "shared/src/iosMain/kotlin/com/rncoding/testvineshield/di/IosModule.kt": "71ba21616584b13b09d19296dc7f70c72062237a3ae738a46491eeb1a60e6f39",
     "shared/src/commonTest/kotlin/com/rncoding/testvineshield/core/data/database_protection/ProtectionInterruptionChecks.kt": "164e5c0fc9103bc3a35f167d55754801899f2ba347de0417694f1378dcb48b35",
     "shared/src/androidDeviceTest/kotlin/com/rncoding/testvineshield/core/data/database_protection/ProtectionInterruptionAndroidTest.kt": "65c2010c8ea7c2b8c8cfa1f8b16e0c549b6ad794dd9e8cbe070c83b1f73fde92",
-    "shared/src/iosTest/kotlin/com/rncoding/testvineshield/core/data/database_protection/ProtectionInterruptionIosTest.kt": "edc7fffa03622a06555c3b61eb556cb260c75177dec085cf046c6a56ff18a57c"
+    "shared/src/iosTest/kotlin/com/rncoding/testvineshield/core/data/database_protection/ProtectionInterruptionIosTest.kt": "edc7fffa03622a06555c3b61eb556cb260c75177dec085cf046c6a56ff18a57c",
+    "shared/src/commonTest/kotlin/com/rncoding/testvineshield/core/data/backup/ProtectedRestoreChecks.kt": "7dd719534d174d0fd1818eaafe20304c9329a1a39cba380d0bef4c0a1b8292f8",
+    "shared/src/commonTest/kotlin/com/rncoding/testvineshield/core/data/backup/ProtectedRestoreGraphFixture.kt": "85b0ff58d91175c60fa7b7d9c3cf86049eef04feb063eb4d8ff476bc79400ed3",
+    "shared/src/androidDeviceTest/kotlin/com/rncoding/testvineshield/core/data/backup/ProtectedRestoreAndroidTest.kt": "2f3a3250bbd45c47e839d6e22fb243e6efa8547234199ce03e66d78693514d80",
+    "shared/src/iosTest/kotlin/com/rncoding/testvineshield/core/data/backup/ProtectedRestoreIosTest.kt": "af87571d6dd476fccb0e42367a042f307dd6eaeb005a97767baccc8d321a070e",
+    "tools/verify_restore_flow_contracts.py": "9246c191ec5e973a3043624a89c6a402b6d9ac10a6be32d152ce5965b676638d",
+    "shared/src/iosMain/kotlin/com/rncoding/testvineshield/core/presentation/backup/BackupDocumentReader.ios.kt": "f3b15f6a4135f3fefcb90eb8d1a74af754b0ac8a75dd2d2b9caa88b774dae1d1",
+    "shared/src/androidMain/kotlin/com/rncoding/testvineshield/core/presentation/backup/BackupDocumentReader.android.kt": "61455649e3fd588753c6fb521d3518d28351e0a56879fdb03a0488e8e2f12c66",
+    "shared/src/androidHostTest/kotlin/com/rncoding/testvineshield/core/presentation/backup/RestoreSelectionCancellationTest.kt": "f45ef5c939249a871c3fc4e5574a41d3819e74c5795b8a65a05661d83355db9c",
+    "shared/src/commonMain/kotlin/com/rncoding/testvineshield/core/presentation/backup/RestoreViewModel.kt": "54e90aeec02cdcceaa713ff7b9827d614ebb46ecf6795f8dad79888735e1826e",
+    "shared/src/commonMain/kotlin/com/rncoding/testvineshield/core/presentation/backup/BackupDocumentReader.kt": "8667b3628f8d57a8e6a8e5f3b8bdb5c405b5dd12b66bf5a60cc610b0ed3d4f2d",
+    "shared/src/commonMain/kotlin/com/rncoding/testvineshield/core/presentation/backup/RestoreScreen.kt": "22a9fb5d423ed37c497ab1e4be75be8920207352baa0bc0a05f43ffc4ef20ab4",
+    "shared/src/commonMain/composeResources/values/strings.xml": "f101418e66046fe806a192ab9d48acc45146b8546a0eff6aec953c1dad2b0d0b",
+    "shared/src/commonMain/composeResources/values-bg/strings.xml": "d539154dffc2f802f579a0caf3f88e43feb11813dbc203def049942a1ea37bc0"
   }
 }

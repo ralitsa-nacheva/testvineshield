@@ -16,10 +16,10 @@ internal actual fun rememberBackupDocumentReader(): BackupDocumentReader {
     val host=LocalDocumentExportController.current
     val scope=rememberCoroutineScope()
     return remember(host,scope) {
-        object: BackupDocumentReader {
+        object: ProgressBackupDocumentReader {
             private var busy=false
             private var retainedDelegate: UIDocumentPickerDelegateProtocol?=null
-            override suspend fun read(mayRead: () -> Boolean): BackupReadResult {
+            override suspend fun readWithProgress(mayRead: () -> Boolean, onReading: () -> Unit): BackupReadResult {
                 var ownedBytes: ByteArray?=null
                 var delivered=false
                 val task=scope.async {
@@ -48,6 +48,8 @@ internal actual fun rememberBackupDocumentReader(): BackupDocumentReader {
                             controller.presentViewController(activePicker,animated=true,completion=null)
                         } ?: return@async BackupReadResult.Cancelled
                         if(!mayRead()) return@async BackupReadResult.Interrupted
+                        currentCoroutineContext().ensureActive()
+                        onReading()
                         val bytes=withContext(Dispatchers.Default) {
                             val context=currentCoroutineContext()
                             val scoped=url.startAccessingSecurityScopedResource()

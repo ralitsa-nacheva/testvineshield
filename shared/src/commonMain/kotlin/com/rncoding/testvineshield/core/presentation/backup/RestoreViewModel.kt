@@ -9,7 +9,7 @@ import com.rncoding.testvineshield.core.domain.security.SessionManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-internal enum class RestorePhase { Selecting, Validating, Importing }
+internal enum class RestorePhase { Selecting, Reading, Validating, Importing }
 internal enum class RestoreNotice { Cancelled, Interrupted, OutcomeUnknown, Restored }
 internal data class RestoreUiState(
     val fileSelected: Boolean=false, val fileBytes: Int=0, val passphrase: String="",
@@ -81,7 +81,11 @@ internal class RestoreViewModel(
             var owned: ByteArray?=null
             try {
                 if(!allowed(session)) {if(stillCurrent(token,session)) _state.value=_state.value.copy(error=AuthError.NoActiveSession);return@launch}
-                val result=reader.read {auth.authState.value===session && !_state.value.cancelling}
+                val mayRead = { auth.authState.value===session && !_state.value.cancelling }
+                val result = if(reader is ProgressBackupDocumentReader) reader.readWithProgress(mayRead) {
+                    if(stillCurrent(token,session) && !_state.value.cancelling)
+                        _state.value=_state.value.copy(phase=RestorePhase.Reading)
+                } else reader.read(mayRead)
                 if(result is BackupReadResult.Selected) owned=result.bytes
                 currentCoroutineContext().ensureActive()
                 if(!stillCurrent(token,session)) return@launch
