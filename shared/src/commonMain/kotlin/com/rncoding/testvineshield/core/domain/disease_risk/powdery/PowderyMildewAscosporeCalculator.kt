@@ -2,6 +2,7 @@ package com.rncoding.testvineshield.core.domain.disease_risk.powdery
 
 import com.rncoding.testvineshield.core.domain.disease_risk.ContinuousWetPeriodExtractor
 import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskWeatherPoint
+import com.rncoding.testvineshield.core.domain.disease_risk.HourlyWeatherContinuityValidator
 
 class PowderyMildewAscosporeCalculator {
 
@@ -18,18 +19,26 @@ class PowderyMildewAscosporeCalculator {
                 it.timestamp
             }
 
+        if (!HourlyWeatherContinuityValidator.isStrictlyContinuous(weather) || weather.any {
+                !it.temperatureCelsius.isFinite() || it.precipitationMm == null ||
+                    !it.precipitationMm.isFinite() || it.precipitationMm < 0.0
+            }) return emptyResult()
+
         val precipitationMm =
             weather.sumOf {
-                it.precipitationMm ?: 0.0
+                requireNotNull(it.precipitationMm)
             }
 
-        val releaseConditionsMet =
-            precipitationMm >=
-                    MIN_RELEASE_PRECIPITATION_MM &&
-                    weather.any {
-                        it.temperatureCelsius >
-                                MIN_RELEASE_TEMPERATURE_C
-                    }
+        if (!precipitationMm.isFinite()) return emptyResult()
+
+        var accumulatedRain = 0.0
+        val releaseIndex = weather.indexOfFirst { point ->
+            accumulatedRain += requireNotNull(point.precipitationMm)
+            accumulatedRain >= MIN_RELEASE_PRECIPITATION_MM &&
+                point.temperatureCelsius > MIN_RELEASE_TEMPERATURE_C
+        }
+
+        val releaseConditionsMet = releaseIndex >= 0
 
         if (!releaseConditionsMet) {
             return PowderyMildewAscosporeResult(
@@ -41,8 +50,11 @@ class PowderyMildewAscosporeCalculator {
             )
         }
 
-        if (
-            weather.any {
+        // Pre-trigger wetness cannot establish infection after ascospore release.
+        // The trigger row itself is not counted as a complete following wet hour.
+        val postReleaseWeather = weather.drop(releaseIndex + 1)
+        if (postReleaseWeather.isEmpty() ||
+            postReleaseWeather.any {
                 it.leafWetness?.value == null
             }
         ) {
@@ -57,7 +69,7 @@ class PowderyMildewAscosporeCalculator {
 
         val wetPeriods =
             ContinuousWetPeriodExtractor.extract(
-                weather
+                postReleaseWeather
             )
 
         if (wetPeriods.isEmpty()) {
@@ -70,7 +82,7 @@ class PowderyMildewAscosporeCalculator {
             )
         }
 
-        val qualifyingWetPeriod =
+        val evaluatedWetPeriods =
             wetPeriods
                 .map { wetPeriod ->
                     WetPeriodEvaluation(
@@ -83,7 +95,12 @@ class PowderyMildewAscosporeCalculator {
                                 .average()
                     )
                 }
-                .filter { evaluation ->
+
+        if (evaluatedWetPeriods.any { !it.meanTemperatureCelsius.isFinite() }) {
+            return PowderyMildewAscosporeResult(precipitationMm, true, null, null, null)
+        }
+
+        val qualifyingWetPeriod = evaluatedWetPeriods.filter { evaluation ->
                     evaluation
                         .meanTemperatureCelsius >=
                             MIN_INFECTION_TEMPERATURE_C &&
@@ -131,7 +148,7 @@ class PowderyMildewAscosporeCalculator {
             PowderyMildewAscosporeResult {
 
         return PowderyMildewAscosporeResult(
-            precipitationMm = 0.0,
+            precipitationMm = null,
             releaseConditionsMet = false,
             longestWetPeriodHours = null,
             wetPeriodMeanTemperatureCelsius = null,

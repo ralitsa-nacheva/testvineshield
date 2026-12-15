@@ -65,6 +65,10 @@ class PowderyMildewAscosporeDiseaseRiskModel(
         val releaseConditions =
             calculation.releaseConditionsMet
 
+        if (infectionConditions == null && !releaseConditions) {
+            return insufficientData(input, calculatedAt)
+        }
+
         /*
          * null means that release conditions were
          * reached but the available wetness evidence
@@ -356,6 +360,6 @@ class PowderyMildewAscosporeDiseaseRiskModel(
 
     companion object {
         const val MODEL_VERSION =
-            "POWDERY_ASCOSPORE_EVENT_V1"
+            "POWDERY_ASCOSPORE_HOURLY_SUBSET_V2"
     }
 }

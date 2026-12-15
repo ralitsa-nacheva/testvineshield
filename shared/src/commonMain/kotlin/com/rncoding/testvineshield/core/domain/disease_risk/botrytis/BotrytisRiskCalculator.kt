@@ -23,7 +23,9 @@ class BotrytisRiskCalculator {
 
         val weather = input.weather
         if (!HourlyWeatherContinuityValidator.isStrictlyContinuous(weather) ||
-            weather.any { it.leafWetness?.value == null }
+            weather.any { it.leafWetness?.value == null ||
+                (it.leafWetness.value == true &&
+                    (!it.temperatureCelsius.isFinite() || it.temperatureCelsius !in 5.0..30.0)) }
         ) {
             return unavailableResult(input.hostTissue)
         }
@@ -39,6 +41,10 @@ class BotrytisRiskCalculator {
             ContinuousWetPeriodExtractor.extract(
                 input.weather
             )
+
+        // Restrict estimates to the documented chamber exposure range rather
+        // than silently extrapolating longer events.
+        if (wetPeriods.any { it.size > 24 }) return unavailableResult(input.hostTissue)
 
         if (wetPeriods.isEmpty()) {
             return BotrytisRiskResult(

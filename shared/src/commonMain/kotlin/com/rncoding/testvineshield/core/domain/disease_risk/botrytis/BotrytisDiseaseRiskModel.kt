@@ -29,6 +29,10 @@ class BotrytisDiseaseRiskModel(
         calculatedAt: Long
     ): DiseaseRiskModelEvaluation {
 
+        if (previousState != null) {
+            return emptyEvaluation(input, calculatedAt, DiseaseRiskEvaluationStatus.MODEL_STATE_ERROR)
+        }
+
         // Missing evidence is different from a known stage outside this model's scope.
         // Check it before tissue mapping, which maps both cases to UNSUPPORTED.
         if (input.hostContext.phenologicalStage == null) {
@@ -266,6 +270,6 @@ class BotrytisDiseaseRiskModel(
 
     companion object {
         const val MODEL_VERSION =
-            "NAIR_ALLEN_FLOWER_BERRY_V2_LOCAL_DAY_CLOSED_WET_PERIODS"
+            "NAIR_ALLEN_FLOWER_BERRY_V3_BOUNDED_INPUTS"
     }
 }

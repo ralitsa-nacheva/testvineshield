@@ -56,6 +56,12 @@ class PowderyMildewUcDavisDiseaseRiskModel(
                     )
             }
 
+        // Invalid samples must not advance a daily index or its weather cursor.
+        // Valid-input scoring and the persisted V2 state format are unchanged.
+        if (input.hourlyWeather.any { !it.temperatureCelsius.isFinite() }) {
+            return insufficientData(input, calculatedAt, previousState)
+        }
+
         if (
             previousState == null &&
             input.monitoringStartDate == null
