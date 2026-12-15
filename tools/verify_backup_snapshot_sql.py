@@ -22,7 +22,7 @@ def policy():
                            pk=re.findall(r'"([^"]+)"', pk),
                            refs=re.findall(r'BackupReference\("([^"]+)", "([^"]+)", "([^"]+)"\)', refs),
                            owner=owner == 'true', sql=sql.strip()))
-    assert len(result) == 26, 'Policy parser/table count drift'
+    assert len(result) == 27, 'Policy parser/table count drift'
     return result
 
 
@@ -42,7 +42,7 @@ def entity_names():
 
 def run():
     specs = policy()
-    assert entity_names() == {s['name'] for s in specs} | {'user', 'security_settings'}
+    assert entity_names() == {s['name'] for s in specs} | {'user', 'security_settings', 'risk_alert_stream', 'risk_alert_receipt', 'risk_alert_episode', 'risk_alert_audit'}
     # Minimal source tables with every selected column; full runtime schema is checked by Room tests.
     with sqlite3.connect(':memory:') as db:
         for spec in specs:
@@ -100,7 +100,7 @@ def run():
             assert reader.execute('SELECT name FROM vineyard').fetchone()[0] == 'after'
         finally:
             writer.close(); reader.close()
-    return {'status': 'passed', 'queries': len(specs), 'classified_application_tables': 28,
+    return {'status': 'passed', 'queries': len(specs), 'classified_application_tables': 33,
             'checks': ['two-owner scope for every SELECT', 'unknown owner has no owned rows',
                        'explicit columns/no credential table selection', 'cross-owner link fixture', 'SQLite WAL snapshot consistency'],
             'limits': 'Minimal SQL fixtures and bounded source parsing, not Kotlin/Room/native execution or restore validation.'}

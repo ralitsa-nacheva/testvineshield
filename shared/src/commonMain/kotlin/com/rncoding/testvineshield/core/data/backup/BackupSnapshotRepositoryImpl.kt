@@ -53,14 +53,15 @@ class BackupSnapshotRepositoryImpl internal constructor(
                     OR EXISTS(SELECT 1 FROM symptom WHERE is_predefined = 0 AND workspace_id IS NULL)
                 """.trimIndent()) { statement -> check(statement.step()); statement.getLong(0) != 0L }
                 snapshotCheck(!unresolved, BackupSnapshotFailure.UnresolvedCatalogueOwnership)
-                val tables = BackupTablePolicy.tables.map { spec ->
+                var tables = BackupTablePolicy.tables.map { spec ->
                     context.ensureActive()
                     val actualColumns = usePrepared("PRAGMA table_info(\"${spec.name}\")") { statement ->
                         buildSet { while (statement.step()) add(statement.getText(1)) }
                     }
                     snapshotCheck(actualColumns == spec.columns.toSet(), BackupSnapshotFailure.Schema)
                     // LIMIT is a trusted configured integer, not archive/user SQL. Never return partial data.
-                    val tableRows: List<List<BackupValue>> = usePrepared(spec.selectSql + " LIMIT ${limits.rows.toLong() + 1}") { statement ->
+                    val readSql=if(spec.name=="risk_alert_archive") "SELECT q.*,length(CAST(q.journal_payload AS BLOB)) FROM (${spec.selectSql}) q" else spec.selectSql
+                    val tableRows: List<List<BackupValue>> = usePrepared(readSql + " LIMIT ${limits.rows.toLong() + 1}") { statement ->
                         if (spec.ownerBound) statement.bindLong(1, ownerId)
                         buildList {
                             while (statement.step()) {
@@ -75,11 +76,14 @@ class BackupSnapshotRepositoryImpl internal constructor(
                                             snapshotCheck(it.value.isFinite(), BackupSnapshotFailure.UnsupportedValue)
                                         }
                                         3 -> {
+                                            if(spec.name=="risk_alert_archive" && spec.columns[column]=="journal_payload")
+                                                snapshotCheck(statement.getLong(spec.columns.size)<=4*1024*1024,BackupSnapshotFailure.Limit)
+                                            val maximum=if(spec.name=="risk_alert_archive" && spec.columns[column]=="journal_payload") 4*1024*1024 else limits.singleTextBytes
                                             val text = statement.getText(column)
-                                            snapshotCheck(text.length <= limits.singleTextBytes, BackupSnapshotFailure.Limit)
+                                            snapshotCheck(text.length <= maximum, BackupSnapshotFailure.Limit)
                                             val bytes = text.encodeToByteArray().size
                                             textBytes += bytes
-                                            snapshotCheck(bytes <= limits.singleTextBytes && textBytes <= limits.textBytes,
+                                            snapshotCheck(bytes <= maximum && textBytes <= limits.textBytes,
                                                 BackupSnapshotFailure.Limit)
                                             BackupValue.Text(text)
                                         }
@@ -92,7 +96,18 @@ class BackupSnapshotRepositoryImpl internal constructor(
                     }
                     BackupTable(spec.name, spec.columns, tableRows)
                 }
-                OwnedBackupSnapshot(payloadVersion = 3, sourceRoomVersion = version.toInt(), sourceOwnerId = ownerId,
+                val archive=tables.single { it.name=="risk_alert_archive" }
+                val captured=captureAlertHistory(connection,ownerId,capturedAtMillis,archive,limits.rows-rows,limits.textBytes-textBytes)
+                for(row in captured.rows.drop(archive.rows.size)) {
+                    rows++;cells+=row.size
+                    snapshotCheck(rows<=limits.rows && cells<=limits.cells,BackupSnapshotFailure.Limit)
+                    for((column,value) in row.withIndex()) if(value is BackupValue.Text) {
+                        val count=value.value.encodeToByteArray(throwOnInvalidSequence=true).size;textBytes+=count
+                        snapshotCheck(count<=(if(column==7) 4*1024*1024 else limits.singleTextBytes) && textBytes<=limits.textBytes,BackupSnapshotFailure.Limit)
+                    }
+                }
+                tables=tables.map { if(it.name=="risk_alert_archive") captured else it }
+                OwnedBackupSnapshot(payloadVersion = 4, sourceRoomVersion = version.toInt(), sourceOwnerId = ownerId,
                     capturedAtMillis = capturedAtMillis, tables = tables)
             }
         }

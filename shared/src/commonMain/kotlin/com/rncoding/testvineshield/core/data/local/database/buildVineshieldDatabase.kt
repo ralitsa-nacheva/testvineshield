@@ -18,6 +18,7 @@ import com.rncoding.testvineshield.core.data.local.database.migrations.WORKSPACE
 import com.rncoding.testvineshield.core.data.local.database.migrations.MIGRATION_13_14
 import com.rncoding.testvineshield.core.data.local.database.migrations.LEGACY_CATALOGUE_CALLBACK
 import com.rncoding.testvineshield.core.data.local.database.migrations.MIGRATION_14_15
+import com.rncoding.testvineshield.core.data.local.database.migrations.MIGRATION_15_16
 import androidx.sqlite.SQLiteDriver
 import androidx.room.RoomDatabase
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -30,7 +31,7 @@ fun buildVineshieldDatabase(
 ): VineshieldDatabase {
 
     return builder
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
         .addCallback(WORKSPACE_CALLBACK)
         .addCallback(LEGACY_CATALOGUE_CALLBACK)
         .addCallback(WEATHER_SOURCE_CALLBACK)

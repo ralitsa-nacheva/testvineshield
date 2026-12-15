@@ -10,7 +10,7 @@ import kotlinx.coroutines.ensureActive
 internal enum class AlertJournalUpgradeOutcome { Upgraded, AlreadyCurrent }
 
 /**
- * Unbound transaction kernel, NOT an active startup migration. Caller must hold the retained
+ * Additive transaction kernel bound by the native protection session before Room opens. Caller holds the retained
  * protection root lock, close every Room pool, and supply one dedicated keyed no-create connection.
  * Canonical metadata must come from trusted generated Room, never the source/archive being upgraded.
  * Only compiled additive DDL is executable; no input SQL, migration callback or account-row DML.

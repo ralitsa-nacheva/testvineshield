@@ -42,7 +42,7 @@ class BackupSnapshotIntegrationTest {
 
     @Test fun allQueriesRunOnRealSchemaAndPreserveOwnedValues(): Unit = runBlocking {
         val result = assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(owner, 100)).data
-        assertEquals(26, result.tables.size)
+        assertEquals(27, result.tables.size)
         assertFalse(result.tables.any { it.name in setOf("user", "security_settings") })
         val table = result.tables.single { it.name == "vineyard" }
         assertEquals(1, table.rows.size)

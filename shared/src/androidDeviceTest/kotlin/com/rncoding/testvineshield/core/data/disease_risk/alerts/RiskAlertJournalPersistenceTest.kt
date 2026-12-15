@@ -40,4 +40,5 @@ class RiskAlertJournalPersistenceTest {
     @Test fun mismatchedEvaluationCannotBeAttachedToReceipt() = runTest { runCheck { mismatchedEvaluationCannotBeAttachedToReceipt() } }
     @Test fun privateCatalogueMustBelongToOwnerWorkspace() = runTest { runCheck { privateCatalogueMustBelongToOwnerWorkspace() } }
     @Test fun duplicateDoesNotBypassCurrentAuthority() = runTest { runCheck { duplicateDoesNotBypassCurrentAuthority() } }
+    @Test fun portableHistoryPreservesOriginAndRemainsInert() = runTest { runCheck { portableHistoryPreservesOriginAndRemainsInert() } }
 }

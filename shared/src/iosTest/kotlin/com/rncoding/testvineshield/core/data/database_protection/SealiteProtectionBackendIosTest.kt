@@ -22,4 +22,5 @@ class SealiteProtectionBackendIosTest {
     @Test fun wrongKeyDoesNotResetCandidate()=fixture { it.wrongKeyDoesNotResetCandidate() }
     @Test fun missingCandidateIsNotCreated()=fixture { it.missingCandidateIsNotCreated() }
     @Test fun noOverwriteOrSourceFallback()=fixture { it.noOverwriteOrSourceFallback() }
+    @Test fun activeFifteenUpgradesAndReopensWithoutChangingAccounts()=fixture { it.activeFifteenUpgradesAndReopensWithoutChangingAccounts() }
 }

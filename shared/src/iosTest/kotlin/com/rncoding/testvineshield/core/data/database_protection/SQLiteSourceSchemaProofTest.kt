@@ -12,7 +12,20 @@ class SQLiteSourceSchemaProofTest {
         c.execSQL("CREATE TABLE occurrence_symptom_cross_ref(occurrence_id INTEGER NOT NULL,symptom_id INTEGER NOT NULL,observed_at TEXT NOT NULL,PRIMARY KEY(occurrence_id,symptom_id${if(legacy) "" else ",observed_at"}))")
         c.execSQL("CREATE TABLE room_master_table(id INTEGER PRIMARY KEY,identity_hash TEXT)")
         c.execSQL("INSERT INTO room_master_table VALUES(42,'0123456789abcdef0123456789abcdef')")
-        c.execSQL("PRAGMA user_version=${if(legacy) 14 else 15}")
+        if(!legacy) {
+            c.execSQL("CREATE TABLE vineyard(vineyard_id INTEGER PRIMARY KEY)")
+            c.execSQL("CREATE TABLE block(block_id INTEGER PRIMARY KEY)")
+            c.execSQL("CREATE TABLE disease(disease_id INTEGER PRIMARY KEY)")
+            c.execSQL("CREATE TABLE disease_risk_evaluation(evaluation_id INTEGER PRIMARY KEY)")
+            (com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertJournalSchema.statements+
+                com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertHistoryArchiveSchema.statements).forEach(c::execSQL)
+        } else {
+            c.execSQL("CREATE TABLE vineyard(vineyard_id INTEGER PRIMARY KEY)")
+            c.execSQL("CREATE TABLE block(block_id INTEGER PRIMARY KEY)")
+            c.execSQL("CREATE TABLE disease(disease_id INTEGER PRIMARY KEY)")
+            c.execSQL("CREATE TABLE disease_risk_evaluation(evaluation_id INTEGER PRIMARY KEY)")
+        }
+        c.execSQL("PRAGMA user_version=${if(legacy) 14 else 16}")
     }
     private fun fixture(block:suspend(SQLiteConnection,SQLiteConnection)->Unit): Unit=runBlocking {
         BundledSQLiteDriver().open(":memory:").use { expected -> BundledSQLiteDriver().open(":memory:").use { source ->

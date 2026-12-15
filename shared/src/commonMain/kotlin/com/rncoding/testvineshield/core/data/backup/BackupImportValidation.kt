@@ -47,6 +47,7 @@ internal object BackupImportValidation {
             }.toMap()
         } }.toMutableMap()
         if (legacy) rows["workspace"] = emptyList()
+        if(snapshot.payloadVersion<4) rows["risk_alert_archive"]=emptyList()
         for (name in listOf("disease", "symptom")) {
             val entries = rows.getValue(name)
             val codes = HashSet<String>()
@@ -107,6 +108,11 @@ internal object BackupImportValidation {
         optional("longitude") { importCheck((it as BackupValue.Real).value in -180.0..180.0) }
         if (table in setOf("vineyard", "block", "disease", "symptom")) importCheck(row.text("name").isNotBlank())
         when (table) {
+            "risk_alert_archive" -> {
+                val origin=com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertHistoryCodec.validate(row.text("journal_payload"))
+                importCheck(origin.ownerId==row.long("source_owner_id") && origin.streamKey==row.text("source_stream_key"))
+                importCheck(row.long("captured_at")>=0)
+            }
             "vineyard" -> { nonnegative("size"); importCheck(row.text("updated_at") >= row.text("created_at")) }
             "block" -> { nonnegative("area", "row_count", "row_spacing")
                 optional("area_unit") { AreaUnit.fromCode((it as BackupValue.Text).value) }
@@ -183,6 +189,10 @@ internal object BackupImportValidation {
     }
 
     private fun validateRelations(rows: Map<String, List<ImportRow>>, check: () -> Unit) {
+        val blocks=rows.getValue("block").associateBy { it.getValue("block_id") }
+        for(row in rows.getValue("risk_alert_archive")) {
+            check();importCheck(blocks.getValue(row.getValue("block_id"))["vineyard_id"]==row["vineyard_id"])
+        }
         val diseases=rows.getValue("disease").associateBy { it.getValue("disease_id") }
         val symptoms=rows.getValue("symptom").associateBy { it.getValue("symptom_id") }
         for (link in rows.getValue("disease_symptom_cross_ref")) {

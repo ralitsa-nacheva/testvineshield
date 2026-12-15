@@ -5,7 +5,7 @@ import kotlin.test.*
 
 class BackupImportValidationTest {
     private fun snapshot(version: Int = 3): OwnedBackupSnapshot {
-        val policy=when(version) { 1 -> LegacyBackupTablePolicyV1.tables; 2 -> LegacyBackupTablePolicyV2.tables; else -> BackupTablePolicy.tables }
+        val policy=when(version) { 1 -> LegacyBackupTablePolicyV1.tables; 2 -> LegacyBackupTablePolicyV2.tables; 3 -> LegacyBackupTablePolicyV3.tables; else -> BackupTablePolicy.tables }
         val content=mapOf(
             "workspace" to mapOf("workspace_id" to n(9), "owner_user_id" to n(1)),
             "vineyard" to mapOf("vineyard_id" to n(10), "user_id" to n(1), "name" to t("Лозе 🌿"), "size" to d(1.0),
@@ -15,7 +15,7 @@ class BackupImportValidationTest {
             "disease" to mapOf("disease_id" to n(20), "code" to t("private-code"), "name" to t("Custom disease"),
                 "description" to t(""), "vectors" to t(""), "factors" to t(""), "treatment_suggestion" to t(""), "is_predefined" to n(0), "workspace_id" to n(9))
         )
-        return OwnedBackupSnapshot(version, when(version) { 1 -> 12; 2 -> 14; else -> 15 }, 1, 100,
+        return OwnedBackupSnapshot(version, when(version) { 1 -> 12; 2 -> 14; 3 -> 15; else -> 16 }, 1, 100,
             policy.map { spec -> BackupTable(spec.name, spec.columns, content[spec.name]?.let { row -> listOf(spec.columns.map { row[it] ?: BackupValue.Null }) } ?: emptyList()) })
     }
     private fun change(s: OwnedBackupSnapshot, table: String, column: String, value: BackupValue) = s.copy(tables=s.tables.map {
@@ -23,7 +23,7 @@ class BackupImportValidationTest {
     })
     private fun rejected(s: OwnedBackupSnapshot) { assertFails { BackupImportValidation.validate(s) } }
     @Test fun allSupportedVersionsHaveExplicitLogicalMigration() {
-        for(v in 1..3) { val data=BackupImportValidation.validate(snapshot(v)); assertEquals(1,data.preview.vineyardCount); assertEquals(v==1,data.legacy) }
+        for(v in 1..4) { val data=BackupImportValidation.validate(snapshot(v)); assertEquals(1,data.preview.vineyardCount); assertEquals(v==1,data.legacy) }
     }
     @Test fun unknownVersionAndSchemaPairIsRejected() { rejected(snapshot().copy(sourceRoomVersion=16)); rejected(snapshot().copy(payloadVersion=99)) }
     @Test fun wrongScalarTypeIsNotCoerced() { rejected(change(snapshot(),"vineyard","size",t("1.0"))); rejected(change(snapshot(),"vineyard","user_id",d(1.0))) }

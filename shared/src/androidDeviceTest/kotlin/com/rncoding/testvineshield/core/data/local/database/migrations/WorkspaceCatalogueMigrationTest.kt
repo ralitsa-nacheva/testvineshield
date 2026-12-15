@@ -114,7 +114,7 @@ class WorkspaceCatalogueMigrationTest {
             database.close()
             raw(name) { connection ->
                 assertEquals(before,rows(connection,fields))
-                connection.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(15L,it.getLong(0)) }
+                connection.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(16L,it.getLong(0)) }
             }
         } finally { database.close(); context.deleteDatabase(name) }
     }
@@ -160,7 +160,7 @@ class WorkspaceCatalogueMigrationTest {
         val broken = object : Migration(14,15) {
             override fun migrate(connection: SQLiteConnection) { MIGRATION_14_15.migrate(connection); error("Injected repeat migration failure") }
         }
-        val failing = Room.databaseBuilder<VineshieldDatabase>(context,name).addMigrations(broken).setDriver(BundledSQLiteDriver()).build()
+        val failing = Room.databaseBuilder<VineshieldDatabase>(context,name).addMigrations(broken, com.rncoding.testvineshield.core.data.local.database.migrations.MIGRATION_15_16).setDriver(BundledSQLiteDriver()).build()
         try {
             assertFailsWith<Exception> { failing.workspaceCatalogueDao().workspaceForOwner(1) }
             failing.close()

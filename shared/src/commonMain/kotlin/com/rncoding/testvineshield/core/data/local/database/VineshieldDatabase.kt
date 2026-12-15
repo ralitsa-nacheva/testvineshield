@@ -57,13 +57,19 @@ import com.rncoding.testvineshield.core.data.local.database.daos.WeatherCacheDao
 
 import com.rncoding.testvineshield.core.data.local.database.entities.BlockStageObservationEntity
 
-@Database(entities = [WorkspaceEntity::class, BlockStageObservationEntity::class, ActivityEntity::class, BlockEntity::class, DiseaseAlertEntity::class,
+import com.rncoding.testvineshield.core.data.local.database.entities.RiskAlertStreamEntity
+import com.rncoding.testvineshield.core.data.local.database.entities.RiskAlertReceiptEntity
+import com.rncoding.testvineshield.core.data.local.database.entities.RiskAlertEpisodeEntity
+import com.rncoding.testvineshield.core.data.local.database.entities.RiskAlertAuditEntity
+import com.rncoding.testvineshield.core.data.local.database.entities.RiskAlertArchiveEntity
+
+@Database(entities = [RiskAlertStreamEntity::class, RiskAlertReceiptEntity::class, RiskAlertEpisodeEntity::class, RiskAlertAuditEntity::class, RiskAlertArchiveEntity::class, WorkspaceEntity::class, BlockStageObservationEntity::class, ActivityEntity::class, BlockEntity::class, DiseaseAlertEntity::class,
     DiseaseEntity::class, DiseaseOccurrenceEntity::class, DiseaseRiskMonitoringConfigurationEntity::class,
     DiseaseRiskEvaluationEntity::class, DiseaseRiskModelStateEntity::class, DiseaseSymptomCrossRef::class,
     HarvestEntity::class, ObservedSymptomEntity::class, OccurrenceActivityCrossRef::class,
     OccurrenceSymptomCrossRef::class, SecuritySettingsEntity::class, SymptomEntity::class, UserEntity::class,
     VineyardEntity::class, WeatherCalculationEntity::class, WeatherHistoryEntity::class, WeatherForecastEntity::class, SprayApplicationEntity::class, SprayProductEntity::class, WeatherSourceEntity::class, WeatherHistorySourceEntity::class, WeatherCacheStatusEntity::class, WeatherHistoryArchiveEntity::class],
-    version = 15)
+    version = 16)
 @TypeConverters(LocalDateRoomConverters::class, DomainEnumRoomConverters::class, MeasurementUnitRoomConverters::class)
 @ConstructedBy(VineshieldConstructor::class)
 

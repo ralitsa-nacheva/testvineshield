@@ -68,7 +68,7 @@ internal class NativeDatabaseProtectionSession(
         requireLive();return result
     }
     override suspend fun verifyActive(key: OwnedDatabaseKey): Boolean {
-        requireLive();val result=backend.verifyActive(key) && backend.verifyProtectedSchema(key,schema)
+        requireLive();val result=backend.verifyActive(key,schema) && backend.verifyProtectedSchema(key,schema)
         requireLive();return result
     }
 

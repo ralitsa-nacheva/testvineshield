@@ -1,5 +1,6 @@
 package com.rncoding.testvineshield.core.data.database_protection
 
+import androidx.sqlite.execSQL
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -17,7 +18,7 @@ internal fun interface ProtectedRoomAccess {
 }
 
 /**
- * Concrete native adapter. Not bound to startup in P06H. Caller must hold the complete exclusive
+ * Concrete native adapter used by the retained protected startup. Caller must hold the complete exclusive
  * protection session, including all app/worker/process writer exclusion. Calls must be serialized.
  * References are never overwritten/deleted/reused across sessions; two occupied slots stop progress.
  */
@@ -31,7 +32,7 @@ internal class SealiteProtectionBackend(
     suspend fun preflightPlaintext(): Boolean {
         currentCoroutineContext().ensureActive()
         requireRegular(ProtectionDatabaseFile.Source)
-        return BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source),1).use { valid(it) && version(it) in 14..15 }
+        return BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source),1).use { valid(it) && version(it) in 14..16 }
     }
 
     suspend fun buildCandidate(source: ProtectionSource, key: OwnedDatabaseKey) {
@@ -63,17 +64,34 @@ internal class SealiteProtectionBackend(
         if (source == ProtectionSource.Fresh && storage.hasFootprint(ProtectionDatabaseFile.Source)) return false
         // A fresh independently proved reference also handles an already-migrated candidate.
         val expected=reference(source,key)
-        if (!keyed(ProtectionDatabaseFile.Candidate,key) { valid(it) && version(it) in 14..15 }) return false
+        if (!keyed(ProtectionDatabaseFile.Candidate,key) { valid(it) && version(it) in 14..16 }) return false
         openRoom(expected,key)
         openRoom(ProtectionDatabaseFile.Candidate,key)
         return compareProtected(expected,ProtectionDatabaseFile.Candidate,key,true)
     }
 
-    suspend fun verifyActive(key: OwnedDatabaseKey): Boolean {
+    suspend fun verifyActive(key: OwnedDatabaseKey, proof: SQLiteSourceSchemaProof): Boolean {
         currentCoroutineContext().ensureActive()
-        if (!keyed(ProtectionDatabaseFile.Candidate,key) { valid(it) && version(it)==15 }) return false
+        val old=keyed(ProtectionDatabaseFile.Candidate,key) { c ->
+            if(!valid(c) || version(c) !in 15..16 || !proof.verify(c)) return@keyed -1
+            version(c)
+        }
+        if(old<0) return false
+        if(old==15) {
+            val target=proof.canonicalSnapshot()
+            requireRegular(ProtectionDatabaseFile.Candidate)
+            raw(key).use { secret -> SealiteDriver(secret).use { driver ->
+                // No CREATE; under the session's retained root exclusion, before any Room pool opens.
+                driver.open(storage.path(ProtectionDatabaseFile.Candidate),2).use { c ->
+                    check(text(c,"PRAGMA cipher_status")=="1")
+                    c.prepare("PRAGMA cipher_integrity_check").use { check(!it.step()) }
+                    c.execSQL("PRAGMA foreign_keys=ON");c.execSQL("PRAGMA synchronous=FULL")
+                    SQLiteAlertJournalUpgrade().upgrade(c,target)
+                }
+            } }
+        }
         openRoom(ProtectionDatabaseFile.Candidate,key)
-        return keyed(ProtectionDatabaseFile.Candidate,key) { valid(it) && version(it)==15 }
+        return keyed(ProtectionDatabaseFile.Candidate,key) { valid(it) && version(it)==16 }
     }
 
     /** Used by the scoped session to require strict canonical schema metadata after keyed reopen. */
@@ -100,10 +118,10 @@ internal class SealiteProtectionBackend(
         check(!storage.hasFootprint(file))
         storage.reserveEmpty(file) // Exclusive owner; a crash leaves an incomplete file, never overwritten.
         raw(key).use { secret -> SealiteDriver(secret).use { driver -> room.openAndValidate(storage.path(file),driver) } }
-        check(keyed(file,key) { valid(it) && version(it)==15 })
+        check(keyed(file,key) { valid(it) && version(it)==16 })
     }
     private suspend fun openRoom(file: ProtectionDatabaseFile,key: OwnedDatabaseKey) {
-        check(keyed(file,key) { valid(it) && version(it) in 14..15 }) // Never open/create an absent/wrong-key file via Room.
+        check(keyed(file,key) { valid(it) && version(it) in 14..16 }) // Never open/create an absent/wrong-key file via Room.
         raw(key).use { secret -> SealiteDriver(secret).use { driver -> room.openAndValidate(storage.path(file),driver) } }
     }
     private suspend fun comparePlaintext(file: ProtectionDatabaseFile,key: OwnedDatabaseKey): Boolean {
@@ -116,7 +134,7 @@ internal class SealiteProtectionBackend(
     }
     private suspend fun compareProtected(a: ProtectionDatabaseFile,b: ProtectionDatabaseFile,key: OwnedDatabaseKey,migrated: Boolean): Boolean =
         keyed(a,key) { expected -> keyed(b,key) { candidate ->
-            if(migrated) SQLiteMigrationVerifier().compare(expected,candidate,15)==ContentVerification.Equal
+            if(migrated) SQLiteMigrationVerifier().compare(expected,candidate,16)==ContentVerification.Equal
             else SQLiteContentVerifier().compare(expected,candidate)==ContentVerification.Equal
         } }
 

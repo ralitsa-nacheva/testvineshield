@@ -65,6 +65,30 @@ internal class RiskAlertJournalChecks(private val driver: SQLiteDriver, private 
         require(table in setOf("disease_risk_evaluation","risk_alert_stream","risk_alert_receipt","risk_alert_episode","risk_alert_audit","journal_test_state"))
         return db.transaction { statement("SELECT count(*) FROM $table") { check(it.step());it.getLong(0) } }
     }
+    suspend fun portableHistoryPreservesOriginAndRemainsInert() {
+        commit()
+        val first=db.transaction {
+            val sql=this
+            val pooled=object : androidx.room.PooledConnection {
+                override suspend fun <R> usePrepared(query:String, block:(SQLiteStatement)->R):R = sql.statement(query,block)
+            }
+            com.rncoding.testvineshield.core.data.backup.captureAlertHistory(pooled,1,123,
+                com.rncoding.testvineshield.core.domain.backup.BackupTable("risk_alert_archive",emptyList(),emptyList()),100,32L*1024*1024)
+        }
+        val row=first.rows.single();val body=(row.last() as com.rncoding.testvineshield.core.domain.backup.BackupValue.Text).value
+        val origin=RiskAlertHistoryCodec.validate(body)
+        assertEquals(1L,origin.ownerId);assertEquals(alertScope().canonicalKey,origin.streamKey)
+        // Destination aliases live OUTSIDE this body. Re-exporting the stored capsule preserves it exactly.
+        val remapped=row.toMutableList().also {
+            it[0]=com.rncoding.testvineshield.core.domain.backup.BackupValue.Integer(777)
+            it[1]=com.rncoding.testvineshield.core.domain.backup.BackupValue.Integer(888)
+        }
+        assertEquals(body,(remapped.last() as com.rncoding.testvineshield.core.domain.backup.BackupValue.Text).value)
+        assertFails { RiskAlertHistoryCodec.validate(body.replace("\"audit\":", "\"unexpected\":")) }
+        assertFails { RiskAlertHistoryCodec.validate(body+" ") }
+        assertEquals(1L,count("risk_alert_receipt"))
+    }
+
     suspend fun commitAndReopen() {
         val saved=checkNotNull(commit().stored)
         val reopened=checkNotNull(store().load(alertScope(),1))

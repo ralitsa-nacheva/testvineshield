@@ -158,7 +158,7 @@ class BackupRestoreEngineImpl internal constructor(
         if(authState.value !== session) throw Abort(AuthError.NoActiveSession)
     }
     private suspend fun destinationCheck(connection: PooledConnection, data: ValidatedBackupImport, owner: Long): Long {
-        connection.usePrepared("PRAGMA user_version") { check(it.step()); if(it.getLong(0)!=15L) abort(BackupImportFailure.Unavailable) }
+        connection.usePrepared("PRAGMA user_version") { check(it.step()); if(it.getLong(0)!=BackupTablePolicy.ROOM_VERSION.toLong()) abort(BackupImportFailure.Unavailable) }
         connection.usePrepared("PRAGMA foreign_keys") { check(it.step()); if(it.getLong(0)!=1L) abort(BackupImportFailure.Unavailable) }
         val names=connection.usePrepared("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*'") { statement ->
             buildSet { while(statement.step()) add(statement.getText(0)) }

@@ -1,6 +1,6 @@
 package com.rncoding.testvineshield.core.data.backup
 
-/** Explicit schema-15 capture policy. Never derive SQL/table names from an imported archive. */
+/** Explicit schema-16 capture policy. Never derive SQL/table names from an imported archive. */
 internal data class BackupReference(val column: String, val table: String, val targetColumn: String)
 internal data class BackupTableSpec(
     val name: String, val columns: List<String>, val primaryKey: List<String>,
@@ -8,9 +8,17 @@ internal data class BackupTableSpec(
 )
 
 internal object BackupTablePolicy {
-    const val ROOM_VERSION = 15
-    val excluded = setOf("user", "security_settings")
+    const val ROOM_VERSION = 16
+    val excluded = setOf("user", "security_settings", "risk_alert_stream", "risk_alert_receipt", "risk_alert_episode", "risk_alert_audit")
     val tables = listOf(
+        BackupTableSpec(
+            name = "risk_alert_archive",
+            columns = listOf("archive_id", "vineyard_id", "block_id", "disease_id", "source_owner_id", "source_stream_key", "captured_at", "journal_payload"),
+            primaryKey = listOf("archive_id"),
+            references = listOf(BackupReference("vineyard_id", "vineyard", "vineyard_id"), BackupReference("block_id", "block", "block_id"), BackupReference("disease_id", "disease", "disease_id")),
+            ownerBound = true,
+            selectSql = """SELECT archive_id,vineyard_id,block_id,disease_id,source_owner_id,source_stream_key,captured_at,journal_payload FROM risk_alert_archive WHERE vineyard_id IN (SELECT vineyard_id FROM vineyard WHERE user_id=?1) ORDER BY archive_id """
+        ),
         BackupTableSpec(
             name = "workspace",
             columns = listOf("workspace_id", "owner_user_id"),

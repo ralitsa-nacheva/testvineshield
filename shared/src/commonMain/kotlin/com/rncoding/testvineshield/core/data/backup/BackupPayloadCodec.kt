@@ -12,7 +12,7 @@ internal object BackupPayloadCodec {
     private const val MAX_ROWS = 100_000
     private const val MAX_CELLS = 2_000_000L
     private const val MAX_TEXT_BYTES = 32L * 1024 * 1024
-    private const val MAX_SINGLE_TEXT = 256 * 1024
+    private const val MAX_SINGLE_TEXT = 4 * 1024 * 1024
     private val json = Json {
         ignoreUnknownKeys = false
         isLenient = false
@@ -74,7 +74,7 @@ internal object BackupPayloadCodec {
 
     private fun validate(snapshot: OwnedBackupSnapshot, checkCancellation: () -> Unit) {
         try {
-            if (snapshot.tables.size !in 25..26 || snapshot.capturedAtMillis < 0) invalid()
+            if (snapshot.tables.size !in 25..27 || snapshot.capturedAtMillis < 0) invalid()
             var rows = 0L
             var cells = 0L
             var textBytes = 0L
@@ -87,11 +87,12 @@ internal object BackupPayloadCodec {
                     checkCancellation()
                     cells += row.size
                     limit(cells <= MAX_CELLS)
-                    for (cell in row) if (cell is BackupValue.Text) {
-                        limit(cell.value.length <= MAX_SINGLE_TEXT)
+                    for ((column,cell) in row.withIndex()) if (cell is BackupValue.Text) {
+                        val maximum=if(table.name=="risk_alert_archive" && table.columns.getOrNull(column)=="journal_payload") MAX_SINGLE_TEXT else 256*1024
+                        limit(cell.value.length <= maximum)
                         val encoded = cell.value.encodeToByteArray(throwOnInvalidSequence = true)
                         try {
-                            limit(encoded.size <= MAX_SINGLE_TEXT)
+                            limit(encoded.size <= maximum)
                             textBytes += encoded.size
                             limit(textBytes <= MAX_TEXT_BYTES)
                         } finally { encoded.fill(0) }

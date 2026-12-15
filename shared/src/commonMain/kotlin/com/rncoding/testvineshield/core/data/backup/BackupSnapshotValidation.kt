@@ -17,7 +17,8 @@ internal object BackupSnapshotValidation {
         val sourceSpecs = when {
             snapshot.payloadVersion == 1 && snapshot.sourceRoomVersion == 12 -> LegacyBackupTablePolicyV1.tables
             snapshot.payloadVersion == 2 && snapshot.sourceRoomVersion in 13..14 -> LegacyBackupTablePolicyV2.tables
-            snapshot.payloadVersion == 3 && snapshot.sourceRoomVersion == 15 -> BackupTablePolicy.tables
+            snapshot.payloadVersion == 3 && snapshot.sourceRoomVersion == 15 -> LegacyBackupTablePolicyV3.tables
+            snapshot.payloadVersion == 4 && snapshot.sourceRoomVersion == 16 -> BackupTablePolicy.tables
             else -> { valid(false); emptyList() }
         }
         valid(snapshot.sourceOwnerId > 0)
@@ -79,6 +80,14 @@ internal object BackupSnapshotValidation {
                 val block = row[table.columns.indexOf("block_id")]
                 if (block != BackupValue.Null) valid(blockVineyard[block] == row[table.columns.indexOf("vineyard_id")])
             }
+        }
+        if(snapshot.payloadVersion==4) for(row in tableRows("risk_alert_archive")) {
+            checkCancellation()
+            val body=(row["journal_payload"] as? BackupValue.Text)?.value
+            valid(body!=null)
+            val origin=com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertHistoryCodec.validate(checkNotNull(body))
+            valid(row["source_owner_id"]==BackupValue.Integer(origin.ownerId) && row["source_stream_key"]==BackupValue.Text(origin.streamKey))
+            valid((row["captured_at"] as? BackupValue.Integer)?.value?.let { it>=0 }==true)
         }
         val occurrenceVineyard = tableRows("disease_occurrence").associate {
             it.getValue("occurrence_id") to it.getValue("vineyard_id")

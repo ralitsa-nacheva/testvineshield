@@ -14,7 +14,7 @@ def policy():
                            pk=re.findall(r'"([^"]+)"', pk),
                            refs=re.findall(r'BackupReference\("([^"]+)", "([^"]+)", "([^"]+)"\)', refs),
                            owner=owner == 'true', sql=sql.strip()))
-    assert len(result) == 26, 'Policy parser/table count drift'
+    assert len(result) == 27, 'Policy parser/table count drift'
     return result
 
 
@@ -35,7 +35,7 @@ def source_fields():
    for prop in re.finditer(r'val\s+(\w+)\s*:\s*(\w+\??)',body):
     col=re.findall(r'@ColumnInfo\(name\s*=\s*"([^"]+)"',body[last:prop.start()])
     fields[col[-1] if col else prop[1]]=prop[2];last=prop.end()
-   if name not in ('user','security_settings'):result[name]=fields
+   if name not in ('user','security_settings','risk_alert_stream','risk_alert_receipt','risk_alert_episode','risk_alert_audit'):result[name]=fields
  return result
 def ordered():
  done=set();left=SPECS.copy();result=[]
@@ -68,20 +68,20 @@ def values(spec,id=1):
   1.0 if FIELDS[spec['name']][c].rstrip('?')=='Double' else "'); DROP TABLE vineyard; --" for c in spec['columns']]
 class Checks(unittest.TestCase):
  def test_static_contract_matches_every_trusted_entity_field_and_nullability(self):self.assertEqual(FIELDS,source_fields())
- def test_all_26_policy_column_sets_match(self):
-  self.assertEqual(len(FIELDS),26)
+ def test_all_27_policy_column_sets_match(self):
+  self.assertEqual(len(FIELDS),27)
   for s in SPECS:self.assertEqual(set(s['columns']),set(FIELDS[s['name']]),s['name'])
  def test_reference_fields_are_long_identifiers(self):
   for s in SPECS:
    for c,t,p in s['refs']:
     self.assertEqual(FIELDS[s['name']][c].rstrip('?'),'Long');self.assertEqual(FIELDS[t][p].rstrip('?'),'Long')
- def test_dependency_order_is_acyclic_and_complete(self):self.assertEqual(len(ordered()),26)
+ def test_dependency_order_is_acyclic_and_complete(self):self.assertEqual(len(ordered()),27)
  def test_all_parameterized_insert_shapes_bind_on_sqlite(self):
   d=schema()
   for s in ordered():d.execute(insert_sql(s),numbered_bindings(values(s)))
   self.assertEqual([],d.execute('PRAGMA foreign_key_check').fetchall())
   self.assertEqual(1,d.execute('SELECT count(*) FROM vineyard').fetchone()[0]);d.close()
- def test_late_constraint_failure_rolls_back_all_26_tables(self):
+ def test_late_constraint_failure_rolls_back_all_27_tables(self):
   d=schema();d.execute('BEGIN IMMEDIATE')
   try:
    for s in ordered():d.execute(insert_sql(s),numbered_bindings(values(s)))
@@ -104,12 +104,12 @@ class Checks(unittest.TestCase):
   sql=re.search(r'usePrepared\("(DELETE FROM weather_source WHERE vineyard_id=\?1)"\)',ENGINE)[1]
   d.execute(sql,{'1':2});self.assertEqual([(1,'old')],d.execute('SELECT * FROM weather_source').fetchall());d.close()
  def test_legacy_policies_remain_frozen(self):
-  expected={'LegacyBackupTablePolicyV1.kt': 'aeb826e132fa7d2a757bbabd0a971d714459de41aea409324e5f6723f1dac81c', 'LegacyBackupTablePolicyV2.kt': 'e533b1c87b8ba1862350a793d326586efc852c3ab4022c732901e3452c00a7c8'}
+  expected={'LegacyBackupTablePolicyV3.kt': 'c9c86a676e889603106b21dc0f4cd0d3f207e78ca6d122e69462afefa2bf511d', 'LegacyBackupTablePolicyV1.kt': 'aeb826e132fa7d2a757bbabd0a971d714459de41aea409324e5f6723f1dac81c', 'LegacyBackupTablePolicyV2.kt': 'e533b1c87b8ba1862350a793d326586efc852c3ab4022c732901e3452c00a7c8'}
   for name,digest in expected.items():self.assertEqual(digest,hashlib.sha256((CORE/'data/backup'/name).read_text(encoding='utf-8').encode('utf-8')).hexdigest())
  def test_writer_bound_once_and_no_schema_or_credential_import(self):
   di=(CORE.parent/'di/CommonModule.kt').read_text(encoding='utf-8')
   self.assertEqual(1,di.count('single<com.rncoding.testvineshield.core.domain.backup.BackupRestoreEngine>'))
   self.assertNotIn('"user"',FIELDS);self.assertNotIn('"security_settings"',FIELDS)
   self.assertNotRegex(ENGINE,r'(INSERT|UPDATE|DELETE).*\b(pass_hash|pass_salt|security_settings)\b')
-  self.assertIn('version = 15)',(CORE/'data/local/database/VineshieldDatabase.kt').read_text(encoding='utf-8'))
+  self.assertIn('version = 16)',(CORE/'data/local/database/VineshieldDatabase.kt').read_text(encoding='utf-8'))
 if __name__=='__main__':unittest.main(verbosity=2)

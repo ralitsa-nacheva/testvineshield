@@ -1,12 +1,12 @@
 package com.rncoding.testvineshield.core.data.disease_risk.alerts
 
-/** Reviewed schema fragment; deliberately NOT registered in VineshieldDatabase or startup migrations yet. */
+/** Compiled schema16 journal DDL shared by the guarded upgrade and Room migration. */
 internal object RiskAlertJournalSchema {
     val statements = listOf(
         """CREATE TABLE risk_alert_stream (
             stream_key TEXT NOT NULL PRIMARY KEY, owner_id INTEGER NOT NULL,
             vineyard_id INTEGER NOT NULL, block_id INTEGER NOT NULL, disease_id INTEGER NOT NULL,
-            revision INTEGER NOT NULL CHECK(revision > 0), assessment_key TEXT NOT NULL, payload TEXT NOT NULL,
+            revision INTEGER NOT NULL, assessment_key TEXT NOT NULL, payload TEXT NOT NULL,
             FOREIGN KEY(vineyard_id) REFERENCES vineyard(vineyard_id) ON DELETE CASCADE,
             FOREIGN KEY(block_id) REFERENCES block(block_id) ON DELETE CASCADE,
             FOREIGN KEY(disease_id) REFERENCES disease(disease_id) ON DELETE CASCADE
@@ -23,9 +23,10 @@ internal object RiskAlertJournalSchema {
             FOREIGN KEY(evaluation_id) REFERENCES disease_risk_evaluation(evaluation_id) ON DELETE SET NULL,
             FOREIGN KEY(stream_key) REFERENCES risk_alert_stream(stream_key) ON DELETE CASCADE
         )""",
+        "CREATE INDEX index_risk_alert_receipt_evaluation ON risk_alert_receipt(evaluation_id)",
         """CREATE TABLE risk_alert_episode (
-            stream_key TEXT NOT NULL, episode_no INTEGER NOT NULL CHECK(episode_no > 0),
-            revision INTEGER NOT NULL CHECK(revision > 0), status TEXT NOT NULL,
+            stream_key TEXT NOT NULL, episode_no INTEGER NOT NULL,
+            revision INTEGER NOT NULL, status TEXT NOT NULL,
             payload TEXT NOT NULL, PRIMARY KEY(stream_key,episode_no),
             FOREIGN KEY(stream_key) REFERENCES risk_alert_stream(stream_key) ON DELETE CASCADE
         )""",

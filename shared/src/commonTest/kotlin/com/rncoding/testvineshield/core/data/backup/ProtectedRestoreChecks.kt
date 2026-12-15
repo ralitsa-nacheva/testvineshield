@@ -215,6 +215,8 @@ internal class ProtectedRestoreChecks(
                 assertEquals(before, unchangedView(db,ids), "Authenticated preview must be read-only")
                 assertIs<Result.Success<BackupImportOutcome>>(restore.commit(staged))
                 assertEquals(Result.Error(BackupImportError(BackupImportFailure.Expired)), restore.commit(staged))
+                for(table in listOf("risk_alert_stream","risk_alert_receipt","risk_alert_episode","risk_alert_audit"))
+                    assertEquals(0L,scalar(db,"SELECT count(*) FROM $table"),"Imported history must remain inert")
                 val imported = capture(db,ids.owner)
                 restored = imported
                 assertEquals(archive.snapshot.tables.associate { it.name to it.rows.size }, imported.tables.associate { it.name to it.rows.size })

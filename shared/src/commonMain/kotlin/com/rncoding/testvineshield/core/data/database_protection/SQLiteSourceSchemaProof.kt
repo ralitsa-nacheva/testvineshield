@@ -27,7 +27,7 @@ internal class SQLiteSourceSchemaProof(private val canonical: suspend ()->Source
     suspend fun verify(source: SQLiteConnection): Boolean {
         currentCoroutineContext().ensureActive()
         val version=source.prepare("PRAGMA user_version").use { check(it.step());it.getLong(0) }
-        if(version !in 14L..15L) return false
+        if(version !in 14L..16L) return false
         var transaction=false
         var failure: Throwable? = null
         val observed=try {
@@ -37,16 +37,11 @@ internal class SQLiteSourceSchemaProof(private val canonical: suspend ()->Source
             sourceSchemaSnapshot(source)
         } catch(error: Throwable) { failure=error;throw error }
         finally { if(transaction) try { source.execSQL("ROLLBACK") } catch(error: Exception) { if(failure==null) throw error } }
-        if(observed.version !in 14L..15L) return false
-        val expected=canonicalLock.withLock {
-            cached ?: canonical().also {
-                check(it.version==15L) { "Canonical schema version is unsupported." }
-                currentCoroutineContext().ensureActive()
-                cached=it
-            }
-        }
+        if(observed.version !in 14L..16L) return false
+        val expected=canonicalSnapshot()
+        val projected=if(observed.version<16L) expected.tables.filterKeys { it !in ALERT_TABLES } else expected.tables
         currentCoroutineContext().ensureActive()
-        val expectedTables=if(observed.version==14L) expected.tables.mapValues { (name,table) ->
+        val expectedTables=if(observed.version==14L) projected.mapValues { (name,table) ->
             if(name!="occurrence_symptom_cross_ref") table else table.copy(
                 columns=table.columns.map { column ->
                     // The reviewed14→15 delta adds observed_at to the existing primary key only.
@@ -56,14 +51,24 @@ internal class SQLiteSourceSchemaProof(private val canonical: suspend ()->Source
                     if(index=="pk") rows.filterNot { it.size==4 && it[1]=="observed_at" } else rows
                 }
             )
-        } else expected.tables
+        } else projected
         if(observed.tables!=expectedTables || observed.triggers!=expected.triggers || observed.views!=expected.views) return false
-        return if(observed.version==15L) observed.identity==expected.identity else {
-            // Old identity is not authentication; structural14 proof plus final generated Room migration
+        return if(observed.version==16L) observed.identity==expected.identity else {
+            // Old identity is not authentication; structural14/15 proof plus final generated Room migration
             // validation is required. Do not invent a hash for a historical schema.
             observed.identity.size==1 && observed.identity[0][0]=="42" &&
                 observed.identity[0][1]?.matches(Regex("[0-9a-f]{32}"))==true
         }
+    }
+    suspend fun canonicalSnapshot(): SourceSchemaSnapshot = canonicalLock.withLock {
+        cached ?: canonical().also {
+            check(it.version==16L) { "Canonical schema version is unsupported." }
+            check(it.tables.keys.containsAll(ALERT_TABLES))
+            currentCoroutineContext().ensureActive();cached=it
+        }
+    }
+    private companion object {
+        val ALERT_TABLES=setOf("risk_alert_stream","risk_alert_receipt","risk_alert_episode","risk_alert_audit","risk_alert_archive")
     }
 }
 

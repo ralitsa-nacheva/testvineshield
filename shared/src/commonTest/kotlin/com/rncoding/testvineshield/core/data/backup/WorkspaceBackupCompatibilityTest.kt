@@ -5,7 +5,7 @@ import kotlin.test.*
 
 class WorkspaceBackupCompatibilityTest {
     private fun current() = OwnedBackupSnapshot(payloadVersion = 2, sourceRoomVersion = 13, sourceOwnerId = 1,
-        capturedAtMillis = 100, tables = BackupTablePolicy.tables.map { spec ->
+        capturedAtMillis = 100, tables = LegacyBackupTablePolicyV3.tables.map { spec ->
             BackupTable(spec.name, spec.columns, if (spec.name == "workspace")
                 listOf(listOf(BackupValue.Integer(7), BackupValue.Integer(1))) else emptyList())
         })

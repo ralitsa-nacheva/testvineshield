@@ -29,5 +29,6 @@ internal object BackupImportFields {
         "observed_symptom" to "observation_id:Long symptom_id:Long occurrence_id:Long observed_at:Long severity:Int note:String",
         "block" to "block_id:Long vineyard_id:Long name:String area:Double? vine_variety:String color:String root_stock:String row_count:Int? row_spacing:Double? planted_at:LocalDate? phenological_stage:PhenologicalStage? area_unit:AreaUnit? row_spacing_unit:LengthUnit? stage_observed_on:LocalDate?",
         "disease_occurrence" to "occurrence_id:Long disease_id:Long vineyard_id:Long block_id:Long? observed_at:LocalDate severity:Int status:DiseaseOccurrenceStatus cured_at:LocalDate? created_at:Long updated_at:Long notes:String?",
+        "risk_alert_archive" to "archive_id:Long vineyard_id:Long block_id:Long disease_id:Long source_owner_id:Long source_stream_key:String captured_at:Long journal_payload:String",
     ).mapValues { (_, spec) -> spec.split(' ').associate { it.substringBefore(':') to it.substringAfter(':') } }
 }

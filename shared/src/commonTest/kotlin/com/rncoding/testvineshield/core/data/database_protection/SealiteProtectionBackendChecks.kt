@@ -1,5 +1,6 @@
 package com.rncoding.testvineshield.core.data.database_protection
 
+import androidx.room.useReaderConnection
 import androidx.room.RoomDatabase
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
@@ -14,6 +15,12 @@ internal class SealiteProtectionBackendChecks(
     private val builder: (String)->RoomDatabase.Builder<VineshieldDatabase>
 ) {
     private fun key(value: Byte=7)=OwnedDatabaseKey(ByteArray(32){value})
+    private fun sourceProof()=SQLiteSourceSchemaProof {
+        val path=storage.path(ProtectionDatabaseFile.Source)+".canonical-test"
+        val db=buildVineshieldDatabase(builder(path))
+        try { db.useReaderConnection { it.usePrepared("SELECT count(*) FROM user") { s -> check(s.step()) } } } finally { db.close() }
+        BundledSQLiteDriver().open(path,1).use { sourceSchemaSnapshot(it) }
+    }
     private fun backend()=SealiteProtectionBackend(storage,roomProtectionAccess(builder))
     suspend fun seedSource(legacy:Boolean=false) {
         val database=buildVineshieldDatabase(builder(storage.path(ProtectionDatabaseFile.Source)))
@@ -23,6 +30,7 @@ internal class SealiteProtectionBackendChecks(
         } finally { database.close() }
         if(legacy) BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source)).use { c ->
             c.execSQL("PRAGMA foreign_keys=OFF");c.execSQL("BEGIN")
+            listOf("risk_alert_archive","risk_alert_audit","risk_alert_episode","risk_alert_receipt","risk_alert_stream").forEach { c.execSQL("DROP TABLE $it") }
             try {
                 c.execSQL("CREATE TABLE occurrence_symptom_cross_ref_old(occurrence_id INTEGER NOT NULL,symptom_id INTEGER NOT NULL,observed_at TEXT NOT NULL,severity TEXT NOT NULL,notes TEXT NOT NULL,PRIMARY KEY(occurrence_id,symptom_id),FOREIGN KEY(occurrence_id) REFERENCES disease_occurrence(occurrence_id) ON DELETE CASCADE,FOREIGN KEY(symptom_id) REFERENCES symptom(symptom_id) ON DELETE RESTRICT)")
                 c.execSQL("INSERT INTO occurrence_symptom_cross_ref_old SELECT * FROM occurrence_symptom_cross_ref")
@@ -34,11 +42,41 @@ internal class SealiteProtectionBackendChecks(
             } catch(e: Exception) { c.execSQL("ROLLBACK");throw e }
         }
     }
+    suspend fun activeFifteenUpgradesAndReopensWithoutChangingAccounts() {
+        seedSource()
+        BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source)).use { c ->
+            c.execSQL("PRAGMA foreign_keys=OFF");c.execSQL("BEGIN IMMEDIATE")
+            listOf("risk_alert_archive","risk_alert_audit","risk_alert_episode","risk_alert_receipt","risk_alert_stream").forEach { c.execSQL("DROP TABLE $it") }
+            c.execSQL("PRAGMA user_version=15")
+            c.execSQL("UPDATE room_master_table SET identity_hash='11111111111111111111111111111111'")
+            c.execSQL("COMMIT")
+        }
+        key().use { k ->
+            val b=backend();b.buildCandidate(ProtectionSource.Plaintext,k)
+            assertTrue(b.verifyCopy(ProtectionSource.Plaintext,k))
+            assertTrue(b.verifyActive(k,sourceProof()))
+            assertTrue(backend().verifyActive(k,sourceProof()))
+            assertTrue(b.verifyProtectedSchema(k,sourceProof()))
+            k.withBytes { io.github.pasichdev.sealite.SealiteKey.raw(it) }.use { secret ->
+                io.github.pasichdev.sealite.SealiteDriver(secret).use { driver ->
+                    driver.open(storage.path(ProtectionDatabaseFile.Candidate),1).use { c ->
+                        c.prepare("PRAGMA user_version").use { assertTrue(it.step());assertEquals(16L,it.getLong(0)) }
+                        c.prepare("SELECT pass_hash FROM user ORDER BY user_id").use {
+                            assertTrue(it.step());assertEquals("FIRST_HASH",it.getText(0));assertTrue(it.step());assertEquals("SECOND_HASH",it.getText(0));assertFalse(it.step())
+                        }
+                    }
+                }
+            }
+        }
+        BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source),1).use { c ->
+            c.prepare("PRAGMA user_version").use { assertTrue(it.step());assertEquals(15L,it.getLong(0)) }
+        }
+    }
     suspend fun preservesTwoAccounts() {
         seedSource()
         key().use { k ->
             val b=backend();assertTrue(b.preflightPlaintext());b.buildCandidate(ProtectionSource.Plaintext,k)
-            assertTrue(b.verifyCopy(ProtectionSource.Plaintext,k));assertTrue(b.migrateAndVerify(ProtectionSource.Plaintext,k));assertTrue(b.verifyActive(k))
+            assertTrue(b.verifyCopy(ProtectionSource.Plaintext,k));assertTrue(b.migrateAndVerify(ProtectionSource.Plaintext,k));assertTrue(b.verifyActive(k,sourceProof()))
         }
         // Original remains readable and both source accounts retain credentials.
         BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source),1).use { c ->
@@ -51,7 +89,7 @@ internal class SealiteProtectionBackendChecks(
         key().use { k ->
             val b=backend();b.buildCandidate(ProtectionSource.Fresh,k)
             repeat(2) { assertTrue(b.verifyCopy(ProtectionSource.Fresh,k)) }
-            assertTrue(b.migrateAndVerify(ProtectionSource.Fresh,k));assertTrue(b.verifyActive(k))
+            assertTrue(b.migrateAndVerify(ProtectionSource.Fresh,k));assertTrue(b.verifyActive(k,sourceProof()))
             assertFalse(storage.hasFootprint(ProtectionDatabaseFile.Source));assertFalse(storage.hasFootprint(ProtectionDatabaseFile.RetryReference))
         }
     }
@@ -59,7 +97,7 @@ internal class SealiteProtectionBackendChecks(
         seedSource(true)
         key().use { k ->
             val first=backend();first.buildCandidate(ProtectionSource.Plaintext,k);assertTrue(first.migrateAndVerify(ProtectionSource.Plaintext,k))
-            val resumed=backend();assertTrue(resumed.migrateAndVerify(ProtectionSource.Plaintext,k));assertTrue(resumed.verifyActive(k))
+            val resumed=backend();assertTrue(resumed.migrateAndVerify(ProtectionSource.Plaintext,k));assertTrue(resumed.verifyActive(k,sourceProof()))
             assertTrue(storage.hasFootprint(ProtectionDatabaseFile.RetryReference))
         }
     }
@@ -83,12 +121,12 @@ internal class SealiteProtectionBackendChecks(
         seedSource()
         key().use { k ->
             val b=backend();b.buildCandidate(ProtectionSource.Plaintext,k)
-            key(9).use { wrong -> assertFails { b.verifyActive(wrong) } }
-            assertTrue(b.verifyActive(k))
+            key(9).use { wrong -> assertFails { b.verifyActive(wrong,sourceProof()) } }
+            assertTrue(b.verifyActive(k,sourceProof()))
         }
     }
     suspend fun missingCandidateIsNotCreated() {
-        key().use { assertFailsWith<IllegalStateException> { backend().verifyActive(it) } }
+        key().use { assertFailsWith<IllegalStateException> { backend().verifyActive(it,sourceProof()) } }
         assertFalse(storage.hasFootprint(ProtectionDatabaseFile.Candidate))
     }
     suspend fun noOverwriteOrSourceFallback() {

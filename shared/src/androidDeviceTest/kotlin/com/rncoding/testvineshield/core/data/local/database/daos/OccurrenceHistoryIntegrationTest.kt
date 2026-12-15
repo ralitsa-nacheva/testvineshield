@@ -56,7 +56,7 @@ class OccurrenceHistoryIntegrationTest {
         assertIs<Result.Success<Unit>>(writer.save(id,vineyard,block,parent(),symptom,null,secondDate,"later"))
         assertEquals(listOf(secondDate,firstDate),records().map { it.observedOn })
         val snapshot = assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(id,100)).data
-        assertEquals(3,snapshot.payloadVersion); assertEquals(15,snapshot.sourceRoomVersion)
+        assertEquals(4,snapshot.payloadVersion); assertEquals(16,snapshot.sourceRoomVersion)
         assertEquals(2,snapshot.tables.single { it.name == "occurrence_symptom_cross_ref" }.rows.size)
         assertEquals(disease,db.diseaseOccurrenceDao().observeOwnedBlockOccurrences(id,vineyard,block).first().single().diseaseId)
     }
