@@ -316,7 +316,7 @@ class DownyMildewSecondaryDiseaseRiskModel(
     companion object {
 
         const val MODEL_VERSION =
-            "DOWNY_SECONDARY_GROWCARE_V3"
+            "DOWNY_SECONDARY_GROWCARE_V4"
 
         const val DOWNY_MILDEW_OIL_SPOT_CODE =
             "downy_mildew_oil_spot"

@@ -105,7 +105,8 @@ class DownyMildewSecondaryInfectionCalculator {
 
         val wetnessEvidenceAvailable =
             postSporulationWeather.all { point ->
-                point.leafWetness?.value != null
+                point.leafWetness?.value != null &&
+                    (point.leafWetness.value != true || point.temperatureCelsius.isFinite())
             }
 
         if (!wetnessEvidenceAvailable) {
@@ -134,11 +135,12 @@ class DownyMildewSecondaryInfectionCalculator {
                         .calculate(wetPeriod)
                 }
                 .maxOrNull()
+                ?.takeIf { it.isFinite() }
 
         val wetnessThresholdMet =
-            maximumWetDegreeHours?.let {
+            if (wetPeriods.isEmpty()) false else maximumWetDegreeHours?.let {
                 it >= REQUIRED_WET_DEGREE_HOURS
-            } ?: false
+            }
 
         return Result(
             activeOilSpotsObserved = true,
