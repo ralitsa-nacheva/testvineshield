@@ -128,19 +128,36 @@ class DownyMildewSecondaryInfectionCalculator {
                 postSporulationWeather
             )
 
-        val maximumWetDegreeHours =
+        val maximumObservedWetDegreeHours =
             wetPeriods
                 .mapNotNull { wetPeriod ->
                     WetPeriodDegreeHourCalculator
                         .calculate(wetPeriod)
                 }
                 .maxOrNull()
-                ?.takeIf { it.isFinite() }
 
-        val wetnessThresholdMet =
-            if (wetPeriods.isEmpty()) false else maximumWetDegreeHours?.let {
-                it >= REQUIRED_WET_DEGREE_HOURS
+        // A separated wet spell cannot establish the checklist's linked sequence.
+        // Consider every completed four-hour run, including a later run after drying.
+        val completionTimestamps = sporulation.completionTimestamps.toHashSet()
+        val maximumLinkedWetDegreeHours = wetPeriods.mapNotNull { wetPeriod ->
+            val firstLinkedHour = wetPeriod.indexOfFirst {
+                it.timestamp - ONE_HOUR_MILLIS in completionTimestamps
             }
+            if (firstLinkedHour < 0) null else WetPeriodDegreeHourCalculator.calculate(
+                wetPeriod.subList(firstLinkedHour, wetPeriod.size)
+            )
+        }.maxOrNull()
+
+        val accumulatedTemperatureIsFinite = maximumObservedWetDegreeHours?.isFinite() != false
+        val maximumWetDegreeHours = maximumLinkedWetDegreeHours
+            ?.takeIf { accumulatedTemperatureIsFinite && it.isFinite() }
+
+        val wetnessThresholdMet = when {
+            !accumulatedTemperatureIsFinite -> null
+            maximumWetDegreeHours != null && maximumWetDegreeHours >= REQUIRED_WET_DEGREE_HOURS -> true
+            maximumObservedWetDegreeHours != null && maximumObservedWetDegreeHours >= REQUIRED_WET_DEGREE_HOURS -> null
+            else -> false
+        }
 
         return Result(
             activeOilSpotsObserved = true,
@@ -171,6 +188,8 @@ class DownyMildewSecondaryInfectionCalculator {
 
         var firstCompletionTimestamp: Long? =
             null
+
+        val completionTimestamps = mutableListOf<Long>()
 
         for (point in weather) {
 
@@ -207,13 +226,11 @@ class DownyMildewSecondaryInfectionCalculator {
                     currentHours
                 )
 
-            if (
-                currentHours >=
-                REQUIRED_SPORULATION_HOURS &&
-                firstCompletionTimestamp == null
-            ) {
-                firstCompletionTimestamp =
-                    point.timestamp
+            if (currentHours >= REQUIRED_SPORULATION_HOURS) {
+                completionTimestamps += point.timestamp
+                if (firstCompletionTimestamp == null) {
+                    firstCompletionTimestamp = point.timestamp
+                }
             }
 
             previousQualifyingTimestamp =
@@ -225,8 +242,8 @@ class DownyMildewSecondaryInfectionCalculator {
                 longestHours,
             conditionsMet =
                 firstCompletionTimestamp != null,
-            completedAt =
-                firstCompletionTimestamp
+            completedAt = firstCompletionTimestamp,
+            completionTimestamps = completionTimestamps
         )
     }
 
@@ -246,7 +263,8 @@ class DownyMildewSecondaryInfectionCalculator {
     private data class SporulationEvaluation(
         val longestPeriodHours: Int,
         val conditionsMet: Boolean,
-        val completedAt: Long?
+        val completedAt: Long?,
+        val completionTimestamps: List<Long>
     )
 
     companion object {

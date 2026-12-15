@@ -57,6 +57,34 @@ class DownyMildewSecondaryEvidenceTest {
         assertEquals(DiseaseRiskEvent.SECONDARY_SPORULATION_CONDITIONS, earlier.event)
     }
 
+    @Test
+    fun separatedWetSpellMapsToInsufficientDataWithSporulationOnly() {
+        val hours = List(8) { hour ->
+            point(hour, temperature = 15.0, isDay = hour >= 4).copy(
+                leafWetness = EnvironmentalMeasurement(hour != 4, MeasurementSource.WEATHER_MODEL, MeasurementConfidence.MODERATE)
+            )
+        }
+        val result = evaluate(hours)
+        assertEquals("DOWNY_SECONDARY_GROWCARE_V5", result.modelVersion)
+        assertEquals(DiseaseRiskEvaluationStatus.INSUFFICIENT_DATA, result.evaluationStatus)
+        assertEquals(DiseaseRiskLevel.MODERATE, result.riskLevel)
+        assertEquals(DiseaseRiskConfidence.LOW, result.confidence)
+        assertEquals(DiseaseRiskEvent.SECONDARY_SPORULATION_CONDITIONS, result.event)
+    }
+
+    @Test
+    fun linkedWetSpellStillMapsToCalculatedInfectionConditions() {
+        val hours = List(7) { hour ->
+            point(hour, temperature = 15.0, isDay = hour >= 4).copy(
+                leafWetness = EnvironmentalMeasurement(true, MeasurementSource.WEATHER_MODEL, MeasurementConfidence.MODERATE)
+            )
+        }
+        val result = evaluate(hours)
+        assertEquals(DiseaseRiskEvaluationStatus.CALCULATED, result.evaluationStatus)
+        assertEquals(DiseaseRiskLevel.HIGH, result.riskLevel)
+        assertEquals(DiseaseRiskEvent.SECONDARY_INFECTION_CONDITIONS, result.event)
+    }
+
     private fun evaluate(
         hours: List<DiseaseRiskWeatherPoint>,
         observedOn: LocalDate? = LocalDate(1969, 12, 31),

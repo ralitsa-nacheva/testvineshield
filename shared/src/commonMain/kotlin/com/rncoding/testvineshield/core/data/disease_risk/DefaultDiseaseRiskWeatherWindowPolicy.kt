@@ -54,8 +54,10 @@ class DefaultDiseaseRiskWeatherWindowPolicy :
             DiseaseRiskModelType.BOTRYTIS ->
                 getBotrytisWindow(calculatedAt, zone, monitoringStartDate, previousState)
 
-            DiseaseRiskModelType.POWDERY_MILDEW_ASCOSPORE,
             DiseaseRiskModelType.DOWNY_MILDEW_SECONDARY ->
+                getDownySecondaryWindow(calculatedAt, zone, monitoringStartDate, previousState)
+
+            DiseaseRiskModelType.POWDERY_MILDEW_ASCOSPORE ->
                 getStatelessWindow(
                     calculatedAt = calculatedAt,
                     timeZone = zone,
@@ -218,6 +220,21 @@ class DefaultDiseaseRiskWeatherWindowPolicy :
         }
 
         return day.window
+    }
+
+    private fun getDownySecondaryWindow(
+        calculatedAt: Long,
+        timeZone: TimeZone,
+        monitoringStartDate: LocalDate?,
+        previousState: DiseaseRiskModelState?
+    ): DiseaseRiskWeatherWindow {
+        val window = getStatelessWindow(calculatedAt, timeZone, previousState)
+        val start = monitoringStartDate?.atStartOfDayIn(timeZone)?.toEpochMilliseconds()
+        // Keep the existing complete 24-hour evaluation scope. Do not silently
+        // evaluate a shortened window or include hours before monitoring began.
+        return if (start != null && window.startTimestamp < start) {
+            DiseaseRiskWeatherWindow(window.endTimestamp, window.endTimestamp)
+        } else window
     }
 
     private fun getStatelessWindow(
