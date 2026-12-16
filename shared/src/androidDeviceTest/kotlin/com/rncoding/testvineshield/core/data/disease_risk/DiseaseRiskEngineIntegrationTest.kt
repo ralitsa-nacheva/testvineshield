@@ -38,6 +38,10 @@ class DiseaseRiskEngineIntegrationTest {
 
         val testDatabaseModule = module {
             single<VineshieldDatabase> { database }
+            // Resolution tests use explicit session dependencies, independent of platform storage.
+            single<com.rncoding.testvineshield.core.domain.security.SessionManager> {
+                riskTestSessionManager(1L)
+            }
         }
 
         val app = koinApplication {
@@ -115,6 +119,10 @@ class DiseaseRiskEngineIntegrationTest {
 
         val testDatabaseModule = module {
             single<VineshieldDatabase> { database }
+            // Resolution tests use explicit session dependencies, independent of platform storage.
+            single<com.rncoding.testvineshield.core.domain.security.SessionManager> {
+                riskTestSessionManager(1L)
+            }
         }
 
         val app = koinApplication {

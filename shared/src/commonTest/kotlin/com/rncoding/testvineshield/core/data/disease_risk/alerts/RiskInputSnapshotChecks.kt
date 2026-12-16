@@ -1,5 +1,13 @@
 package com.rncoding.testvineshield.core.data.disease_risk.alerts
 
+import com.rncoding.testvineshield.core.domain.datamodels.SessionDomainModel
+import com.rncoding.testvineshield.core.domain.security.SessionManager
+import com.rncoding.testvineshield.core.domain.security.SecuritySettings
+import com.rncoding.testvineshield.core.domain.repository.SessionRepository
+import com.rncoding.testvineshield.core.domain.repository.SecuritySettingsRepository
+import com.rncoding.testvineshield.core.domain.time.AppClock
+import com.rncoding.testvineshield.core.domain.error.AppError
+import com.rncoding.testvineshield.core.domain.error.Result as AppResult
 import androidx.sqlite.*
 import com.rncoding.testvineshield.core.data.backup.*
 import com.rncoding.testvineshield.core.data.disease_risk.DiseaseRiskStateCodec
@@ -69,7 +77,7 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     }
     private fun mutate(sql:String)=driver.open(path).use { it.execSQL(sql) }
     private fun count()=driver.open(path).use { c -> c.prepare("SELECT count(*) FROM disease_risk_evaluation").use { check(it.step());it.getLong(0) } }
-    private suspend fun capture(s:RoomDiseaseRiskInputSnapshots)=s.capture(model,2,3,4,86_400_001)
+    private suspend fun capture(s:DiseaseRiskInputSnapshots)=s.capture(model,2,3,4,86_400_001)
     private fun evaluation()=DiseaseRiskModelEvaluation(DiseaseRiskResult(4,2,3,86_400_001,type,version,
         DiseaseRiskEvaluationStatus.CALCULATED,DiseaseRiskLevel.HIGH,DiseaseRiskConfidence.MODERATE,DiseaseRiskEvent.SECONDARY_INFECTION_CONDITIONS,2.0,emptyList()),null)
     suspend fun unchangedInputCommitsViaRealWriter() { val s=store();assertTrue(s.commit(capture(s),evaluation()));assertEquals(1L,count()) }
@@ -109,4 +117,31 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
         assertFailsWith<CancellationException> { s.commit(ticket,evaluation()) }
         assertEquals(0L,count());assertFalse(s.commit(ticket,evaluation()))
     }
+    private var sessionRecord: SessionDomainModel? =
+        SessionDomainModel(1,1,1,1_000_000)
+    private fun sessionManager(): SessionManager {
+        val storage=object : SessionRepository {
+            override suspend fun getSession():AppResult<SessionDomainModel?,AppError> = AppResult.Success(sessionRecord)
+            override suspend fun saveSession(session:SessionDomainModel):AppResult<Unit,AppError> {sessionRecord=session;return AppResult.Success(Unit)}
+            override suspend fun clearSession():AppResult<Unit,AppError> {sessionRecord=null;return AppResult.Success(Unit)}
+        }
+        val settings=object : SecuritySettingsRepository {
+            override fun observeSettings(userId:Long)=kotlinx.coroutines.flow.flowOf(SecuritySettings())
+            override suspend fun getSettings(userId:Long):AppResult<SecuritySettings,AppError> = AppResult.Success(SecuritySettings())
+            override suspend fun saveSettings(userId:Long,settings:SecuritySettings):AppResult<Unit,AppError> = error("unused")
+            override suspend fun setBiometricEnabled(userId:Long,enabled:Boolean):AppResult<Unit,AppError> = error("unused")
+            override suspend fun setPinEnabled(userId:Long,enabled:Boolean):AppResult<Unit,AppError> = error("unused")
+        }
+        return SessionManager(storage,object : AppClock {
+            override fun nowMillis()=100L
+            override fun today(timeZoneId:String)=kotlinx.datetime.LocalDate(2026,12,16)
+        },settings)
+    }
+    suspend fun activeSessionOwnerCommitsActualWriter() {val sessions=sessionManager();val s=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions);assertTrue(s.commit(capture(s),evaluation()));assertEquals(1L,count())}
+    suspend fun logoutAfterCapturePreventsActualWriter() {val sessions=sessionManager();val s=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions);val t=capture(s);sessions.clearSession();assertFalse(s.commit(t,evaluation()));assertEquals(0L,count())}
+    suspend fun reloginSameAccountDoesNotReviveCapturedRisk() {val sessions=sessionManager();val s=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions);val t=capture(s);sessions.clearSession();sessions.createSession(1);assertFalse(s.commit(t,evaluation()));assertEquals(0L,count())}
+    suspend fun loggedOutCaptureStopsBeforeFactory() {sessionRecord=null;val s=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessionManager());assertFails {capture(s)};assertEquals(0,factoryCalls);assertEquals(0L,count())}
+    suspend fun wrongSessionOwnerStopsBeforeFactory() {sessionRecord=sessionRecord!!.copy(userId=9);val s=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessionManager());assertFails {capture(s)};assertEquals(0,factoryCalls);assertEquals(0L,count())}
+    suspend fun genuineActivityRetainsCapturedRiskAuthority() {val sessions=sessionManager();val s=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions);val t=capture(s);sessions.recordActivity(100);assertTrue(s.commit(t,evaluation()));assertEquals(1L,count())}
+
 }

@@ -96,7 +96,9 @@ class RefreshWeatherHistoryAndEvaluateRiskIntegrationTest {
             val controlledWeather =
                 ControlledWeatherHistoryRepository(calculatedAt)
 
+            var testOwnerId = 0L
             val testModule = module {
+                single<com.rncoding.testvineshield.core.domain.security.SessionManager> { riskTestSessionManager(testOwnerId) }
                 single<VineshieldDatabase> { database }
                 single<WeatherHistoryRepository> { controlledWeather }
             }
@@ -107,6 +109,7 @@ class RefreshWeatherHistoryAndEvaluateRiskIntegrationTest {
 
             try {
                 val ids = database.insertDiseaseRiskTestData()
+                testOwnerId = ids.userId
 
                 val modelType =
                     DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS

@@ -39,7 +39,9 @@ class DiseaseRiskEngineEndToEndTest {
                     .setDriver(BundledSQLiteDriver()).addCallback(com.rncoding.testvineshield.core.data.local.database.migrations.WEATHER_SOURCE_CALLBACK)
                     .build()
 
+            var testOwnerId = 0L
             val testDatabaseModule = module {
+                single<com.rncoding.testvineshield.core.domain.security.SessionManager> { riskTestSessionManager(testOwnerId) }
                 single<VineshieldDatabase> {
                     database
                 }
@@ -52,6 +54,7 @@ class DiseaseRiskEngineEndToEndTest {
             try {
                 // 1. Insert the reusable parent records.
                 val ids = database.insertDiseaseRiskTestData()
+                testOwnerId = ids.userId
 
                 val modelType =
                     DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS
@@ -236,7 +239,9 @@ class DiseaseRiskEngineEndToEndTest {
                 .setDriver(BundledSQLiteDriver()).addCallback(com.rncoding.testvineshield.core.data.local.database.migrations.WEATHER_SOURCE_CALLBACK)
                 .build()
 
-        val testDatabaseModule = module {
+        var testOwnerId = 0L
+            val testDatabaseModule = module {
+                single<com.rncoding.testvineshield.core.domain.security.SessionManager> { riskTestSessionManager(testOwnerId) }
             single<VineshieldDatabase> { database }
         }
 
@@ -246,6 +251,7 @@ class DiseaseRiskEngineEndToEndTest {
 
         try {
             val ids = database.insertDiseaseRiskTestData()
+                testOwnerId = ids.userId
 
             val modelType =
                 DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS

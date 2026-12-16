@@ -65,7 +65,8 @@ class RoomRiskInputSnapshotIntegrationTest {
                     DiseaseRiskMonitoringConfigurationRepositoryImpl(database.diseaseRiskMonitoringConfigurationDao(),DiseaseRiskEvaluationCoordinator()),
                     DefaultDiseaseRiskVineyardContextProvider(database.vineyardDao()),DefaultDiseaseRiskWeatherWindowPolicy(),weather,
                     DefaultDiseaseRiskHostContextProvider(database.blockDao(),database.diseaseOccurrenceDao()))
-                val snapshots=RoomDiseaseRiskInputSnapshots(database,factory,persistence,codec)
+                val sessions=com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(owner)
+                val snapshots=SessionBoundDiseaseRiskInputSnapshots(database,RoomDiseaseRiskInputSnapshots(database,factory,persistence,codec),sessions)
                 val model=PowderyMildewUcDavisDiseaseRiskModel()
                 coroutineScope {
                     val pending=async { snapshots.capture(model,100,100,100,time) }
@@ -84,6 +85,9 @@ class RoomRiskInputSnapshotIntegrationTest {
                         val freshInput=assertIs<DiseaseRiskInputResult.Success>(fresh.inputResult).input
                         assertEquals(25.0,freshInput.hourlyWeather.first().temperatureCelsius)
                         assertTrue(snapshots.commit(fresh,model.evaluate(freshInput,null,time)))
+                        val beforeLogout=snapshots.capture(model,100,100,100,time)
+                        sessions.clearSession()
+                        assertFalse(snapshots.commit(beforeLogout,model.evaluate(freshInput,null,time)))
                     } finally { release.complete(Unit);pending.cancelAndJoin() }
                 }
             } finally { database.close();check(root.deleteRecursively()) }

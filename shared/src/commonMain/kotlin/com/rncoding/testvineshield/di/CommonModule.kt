@@ -21,6 +21,7 @@ import com.rncoding.testvineshield.core.data.disease_risk.DiseaseRiskInputFactor
 import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskEngine
 import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskInputFactory
 import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskInputSnapshots
+import com.rncoding.testvineshield.core.data.disease_risk.alerts.SessionBoundDiseaseRiskInputSnapshots
 import com.rncoding.testvineshield.core.data.disease_risk.alerts.RoomDiseaseRiskInputSnapshots
 import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabase
 import com.rncoding.testvineshield.core.data.local.database.daos.ActivityDao
@@ -518,11 +519,15 @@ val commonModule =
         }
 
         single<DiseaseRiskInputSnapshots> {
-            RoomDiseaseRiskInputSnapshots(
+            SessionBoundDiseaseRiskInputSnapshots(
                 database = get<VineshieldDatabase>(),
-                inputFactory = get<DiseaseRiskInputFactory>(),
-                persistence = get<DiseaseRiskPersistence>(),
-                stateCodec = get<DiseaseRiskStateCodec>()
+                delegate = RoomDiseaseRiskInputSnapshots(
+                    database = get<VineshieldDatabase>(),
+                    inputFactory = get<DiseaseRiskInputFactory>(),
+                    persistence = get<DiseaseRiskPersistence>(),
+                    stateCodec = get<DiseaseRiskStateCodec>()
+                ),
+                sessions = get<com.rncoding.testvineshield.core.domain.security.SessionManager>()
             )
         }
         single<DiseaseRiskEngine> {

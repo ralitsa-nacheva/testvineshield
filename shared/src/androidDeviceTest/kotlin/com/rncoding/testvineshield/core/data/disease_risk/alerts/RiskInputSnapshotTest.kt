@@ -35,4 +35,10 @@ class RiskInputSnapshotTest {
  @Test fun malformedUtf8AmendmentCannotCollapseDuringCommit()=runTest { runCheck { malformedUtf8AmendmentCannotCollapseDuringCommit() } }
  @Test fun concurrentUseOfOneTicketCommitsOnlyOnce()=runTest { runCheck { concurrentUseOfOneTicketCommitsOnlyOnce() } }
  @Test fun cancellationBeforeCommitRollsBackAndConsumesTicket()=runTest { runCheck { cancellationBeforeCommitRollsBackAndConsumesTicket() } }
+ @Test fun activeSessionOwnerCommitsActualWriter()=runTest { runCheck { activeSessionOwnerCommitsActualWriter() } }
+ @Test fun logoutAfterCapturePreventsActualWriter()=runTest { runCheck { logoutAfterCapturePreventsActualWriter() } }
+ @Test fun reloginSameAccountDoesNotReviveCapturedRisk()=runTest { runCheck { reloginSameAccountDoesNotReviveCapturedRisk() } }
+ @Test fun loggedOutCaptureStopsBeforeFactory()=runTest { runCheck { loggedOutCaptureStopsBeforeFactory() } }
+ @Test fun wrongSessionOwnerStopsBeforeFactory()=runTest { runCheck { wrongSessionOwnerStopsBeforeFactory() } }
+ @Test fun genuineActivityRetainsCapturedRiskAuthority()=runTest { runCheck { genuineActivityRetainsCapturedRiskAuthority() } }
 }
