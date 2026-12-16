@@ -45,4 +45,12 @@ class RiskInputSnapshotSealiteTest {
  @Test fun loggedOutCaptureStopsBeforeFactory()=runTest { runCheck { loggedOutCaptureStopsBeforeFactory() } }
  @Test fun wrongSessionOwnerStopsBeforeFactory()=runTest { runCheck { wrongSessionOwnerStopsBeforeFactory() } }
  @Test fun genuineActivityRetainsCapturedRiskAuthority()=runTest { runCheck { genuineActivityRetainsCapturedRiskAuthority() } }
+ @Test fun inheritedOriginalPermitCommitsActualWriter()=runTest { runCheck { inheritedOriginalPermitCommitsActualWriter() } }
+ @Test fun inheritedRevokedPermitCannotAcquireFreshAuthority()=runTest { runCheck { inheritedRevokedPermitCannotAcquireFreshAuthority() } }
+ @Test fun inheritedForeignIssuerCannotFallBackToCurrentSession()=runTest { runCheck { inheritedForeignIssuerCannotFallBackToCurrentSession() } }
+ @Test fun inheritedPermitCannotCrossVineyardScope()=runTest { runCheck { inheritedPermitCannotCrossVineyardScope() } }
+ @Test fun originalWorkerAuthorizationSurvivesOnlyUntilLogout()=runTest { runCheck { originalWorkerAuthorizationSurvivesOnlyUntilLogout() } }
+ @Test fun originalWorkerAuthorizationUsesActualOwnerPermit()=runTest { runCheck { originalWorkerAuthorizationUsesActualOwnerPermit() } }
+ @Test fun foregroundCarriesPermitThroughWeatherAndRisk()=runTest { runCheck { foregroundCarriesPermitThroughWeatherAndRisk() } }
+ @Test fun foregroundLogoutDuringRefreshCannotAdoptNewSession()=runTest { runCheck { foregroundLogoutDuringRefreshCannotAdoptNewSession() } }
 }

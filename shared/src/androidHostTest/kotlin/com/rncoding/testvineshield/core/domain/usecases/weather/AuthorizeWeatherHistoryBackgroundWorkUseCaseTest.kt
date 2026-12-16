@@ -48,6 +48,11 @@ class AuthorizeWeatherHistoryBackgroundWorkUseCaseTest {
     )
 
     private fun activeSession() {
+        coEvery { sessionManager.issueOperationPermit(1L) } returns Result.Success(mockk())
+        coEvery { sessionManager.withOperationPermit<VineyardWeatherLocation?>(any(), any()) } coAnswers {
+            Result.Success(secondArg<suspend () -> VineyardWeatherLocation?>().invoke())
+        }
+
         coEvery {
             sessionManager.getSessionState()
         } returns Result.Success(SessionState.Active)

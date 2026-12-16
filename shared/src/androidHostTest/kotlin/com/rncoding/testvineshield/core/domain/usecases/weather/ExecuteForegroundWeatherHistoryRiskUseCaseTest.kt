@@ -19,7 +19,7 @@ class ExecuteForegroundWeatherHistoryRiskUseCaseTest {
     private fun authorized() {
         coEvery { initializer.ensureInitialized() } returns Unit
         coEvery { authorize(1, 10) } returns WeatherHistoryWorkAuthorization.Authorized(
-            VineyardWeatherLocation(10, 42.7, 23.3)
+            VineyardWeatherLocation(10, 42.7, 23.3), mockk()
         )
     }
 

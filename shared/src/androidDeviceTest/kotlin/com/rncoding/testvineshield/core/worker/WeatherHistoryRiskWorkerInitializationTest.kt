@@ -31,6 +31,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.test.assertTrue
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -130,7 +131,17 @@ class WeatherHistoryRiskWorkerInitializationTest {
         assertFalse(result.isCompleted)
         release.complete(Unit)
         assertEquals(ListenableWorker.Result.success(), result.await())
-        assertEquals(listOf("initialize", "resolve-authorization", "session", "session", "location", "resolve-refresh", "weather", "risk"), events)
+        // Verify work order without fixing the number of authority revalidation reads.
+        assertEquals(
+            listOf("initialize", "resolve-authorization", "location", "resolve-refresh", "weather", "risk"),
+            events.filterNot { it == "session" }
+        )
+        val authorityStart = events.indexOf("resolve-authorization") + 1
+        val locationIndex = events.indexOf("location")
+        val sessionReads = events.subList(authorityStart, locationIndex)
+        assertTrue(sessionReads.isNotEmpty())
+        assertTrue(sessionReads.all { it == "session" })
+        assertEquals(sessionReads.size, events.count { it == "session" })
     }
 
     @Test

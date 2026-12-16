@@ -9,7 +9,8 @@ import com.rncoding.testvineshield.core.domain.security.SessionManager
 
 sealed interface WeatherHistoryWorkAuthorization {
     data class Authorized(
-        val location: VineyardWeatherLocation
+        val location: VineyardWeatherLocation,
+        val permit: com.rncoding.testvineshield.core.domain.security.SessionOperationPermit
     ) : WeatherHistoryWorkAuthorization
 
     data object NotAuthorized : WeatherHistoryWorkAuthorization
@@ -54,12 +55,21 @@ class AuthorizeWeatherHistoryBackgroundWorkUseCase(
             return WeatherHistoryWorkAuthorization.NotAuthorized
         }
 
-        // Verify ownership and obtain current coordinates.
-        val location = locationRepository.getLocation(
-            userId = scheduledUserId,
-            vineyardId = vineyardId
-        ) ?: return WeatherHistoryWorkAuthorization.VineyardNotFound
-
-        return WeatherHistoryWorkAuthorization.Authorized(location)
+        val permit = when (val issued = sessionManager.issueOperationPermit(scheduledUserId)) {
+            is Result.Success -> issued.data
+            is Result.Error -> if (issued.error == com.rncoding.testvineshield.core.domain.error.AuthError.NoActiveSession)
+                return WeatherHistoryWorkAuthorization.NotAuthorized
+            else error("Unable to issue background session authority.")
+        }
+        // Session lock precedes this short ownership read; never covers weather HTTP/model work.
+        val location = when (val guarded = sessionManager.withOperationPermit(permit) {
+            locationRepository.getLocation(userId = scheduledUserId, vineyardId = vineyardId)
+        }) {
+            is Result.Success -> guarded.data ?: return WeatherHistoryWorkAuthorization.VineyardNotFound
+            is Result.Error -> if (guarded.error == com.rncoding.testvineshield.core.domain.error.AuthError.NoActiveSession)
+                return WeatherHistoryWorkAuthorization.NotAuthorized
+            else error("Unable to validate background session authority.")
+        }
+        return WeatherHistoryWorkAuthorization.Authorized(location, permit)
     }
 }

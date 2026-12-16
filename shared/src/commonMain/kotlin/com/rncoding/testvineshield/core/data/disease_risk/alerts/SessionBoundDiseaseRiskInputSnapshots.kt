@@ -22,13 +22,19 @@ class SessionBoundDiseaseRiskInputSnapshots internal constructor(
     }
 
     override suspend fun capture(model: DiseaseRiskModel, vineyardId: Long, blockId: Long, diseaseId: Long, calculatedAt: Long): DiseaseRiskInputSnapshot {
-        val session = when (val read = sessions.getSession()) {
-            is Result.Error -> error("Risk session could not be read.")
-            is Result.Success -> read.data ?: error("An active session is required for risk evaluation.")
-        }
-        val permit = when (val issued = sessions.issueOperationPermit(session.userId)) {
-            is Result.Error -> error("An active session is required for risk evaluation.")
-            is Result.Success -> issued.data
+        val original = kotlinx.coroutines.currentCoroutineContext()[com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext]
+        if (original != null) check(original.vineyardId == vineyardId) { "Risk authority belongs to another vineyard." }
+        // An inherited permit is mandatory when present: never replace revoked worker authority.
+        val permit = original?.permit ?: run {
+            val session = when (val read = sessions.getSession()) {
+                is Result.Error -> error("Risk session could not be read.")
+                is Result.Success -> read.data ?: error("An active session is required for risk evaluation.")
+            }
+            val permit = when (val issued = sessions.issueOperationPermit(session.userId)) {
+                is Result.Error -> error("An active session is required for risk evaluation.")
+                is Result.Success -> issued.data
+            }
+            permit
         }
         return when (val guarded = sessions.withOperationPermit(permit) {
             // Room reuses the confined reader; ownership and actual input capture share its snapshot.

@@ -69,7 +69,8 @@ class RoomRiskInputSnapshotIntegrationTest {
                 val snapshots=SessionBoundDiseaseRiskInputSnapshots(database,RoomDiseaseRiskInputSnapshots(database,factory,persistence,codec),sessions)
                 val model=PowderyMildewUcDavisDiseaseRiskModel()
                 coroutineScope {
-                    val pending=async { snapshots.capture(model,100,100,100,time) }
+                    val original=(sessions.issueOperationPermit(owner) as com.rncoding.testvineshield.core.domain.error.Result.Success).data
+                    val pending=async(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(original,100)) { snapshots.capture(model,100,100,100,time) }
                     try {
                         withTimeout(10_000) { ready.await() }
                         database.useWriterConnection { sql -> sql.usePrepared("UPDATE weather_history SET temperature_2m=25 WHERE weather_id=200") { check(!it.step()) } }

@@ -144,4 +144,87 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     suspend fun wrongSessionOwnerStopsBeforeFactory() {sessionRecord=sessionRecord!!.copy(userId=9);val s=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessionManager());assertFails {capture(s)};assertEquals(0,factoryCalls);assertEquals(0L,count())}
     suspend fun genuineActivityRetainsCapturedRiskAuthority() {val sessions=sessionManager();val s=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions);val t=capture(s);sessions.recordActivity(100);assertTrue(s.commit(t,evaluation()));assertEquals(1L,count())}
 
+    suspend fun inheritedOriginalPermitCommitsActualWriter() {
+        val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data
+        val service=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions)
+        val ticket=withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)) {capture(service)}
+        assertTrue(service.commit(ticket,evaluation()));assertEquals(1L,count())
+    }
+    suspend fun inheritedRevokedPermitCannotAcquireFreshAuthority() {
+        val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data
+        sessions.clearSession();sessions.createSession(1)
+        val service=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions)
+        assertFails {withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)) {capture(service)}}
+        assertEquals(0,factoryCalls);assertEquals(0L,count())
+    }
+    suspend fun inheritedForeignIssuerCannotFallBackToCurrentSession() {
+        val sessions=sessionManager();val foreign=sessionManager();val permit=(foreign.issueOperationPermit(1) as AppResult.Success).data
+        val service=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions)
+        assertFails {withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)) {capture(service)}}
+        assertEquals(0,factoryCalls);assertEquals(0L,count())
+    }
+    suspend fun inheritedPermitCannotCrossVineyardScope() {
+        val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data
+        val service=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions)
+        assertFails {withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,20)) {capture(service)}}
+        assertEquals(0,factoryCalls);assertEquals(0L,count())
+    }
+    suspend fun originalWorkerAuthorizationSurvivesOnlyUntilLogout() {
+        val sessions=sessionManager()
+        val authorizer=com.rncoding.testvineshield.core.domain.usecases.weather.AuthorizeWeatherHistoryBackgroundWorkUseCase(sessions,object : com.rncoding.testvineshield.core.domain.repository.VineyardWeatherLocationRepository {
+            override suspend fun getLocation(userId:Long,vineyardId:Long)=com.rncoding.testvineshield.core.domain.datamodels.VineyardWeatherLocation(vineyardId,42.0,23.0)
+        })
+        val authorized=assertIs<com.rncoding.testvineshield.core.domain.usecases.weather.WeatherHistoryWorkAuthorization.Authorized>(authorizer(1,2))
+        sessions.clearSession();sessions.createSession(1)
+        val service=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions)
+        assertFails {withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(authorized.permit,authorized.location.vineyardId)) {capture(service)}}
+        assertEquals(0,factoryCalls);assertEquals(0L,count())
+    }
+    suspend fun originalWorkerAuthorizationUsesActualOwnerPermit() {
+        val sessions=sessionManager();var lookedUp=false
+        val authorizer=com.rncoding.testvineshield.core.domain.usecases.weather.AuthorizeWeatherHistoryBackgroundWorkUseCase(sessions,object : com.rncoding.testvineshield.core.domain.repository.VineyardWeatherLocationRepository {
+            override suspend fun getLocation(userId:Long,vineyardId:Long):com.rncoding.testvineshield.core.domain.datamodels.VineyardWeatherLocation? {lookedUp=true;assertEquals(1L,userId);return com.rncoding.testvineshield.core.domain.datamodels.VineyardWeatherLocation(vineyardId,42.0,23.0)}
+        })
+        assertIs<com.rncoding.testvineshield.core.domain.usecases.weather.WeatherHistoryWorkAuthorization.NotAuthorized>(authorizer(9,2));assertFalse(lookedUp)
+        val authorized=assertIs<com.rncoding.testvineshield.core.domain.usecases.weather.WeatherHistoryWorkAuthorization.Authorized>(authorizer(1,2))
+        val service=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions)
+        withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(authorized.permit,2)) {assertTrue(service.commit(capture(service),evaluation()))}
+        assertTrue(lookedUp);assertEquals(1L,count())
+    }
+
+    private suspend fun foregroundExecution(logoutDuringRefresh:Boolean) {
+        val sessions=sessionManager();val service=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions)
+        var received:com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext?=null
+        val weather=object : com.rncoding.testvineshield.core.domain.repository.WeatherHistoryRepository {
+            override fun observeLatestVineyardWeather(vineyardId:Long)=kotlinx.coroutines.flow.emptyFlow<com.rncoding.testvineshield.core.domain.datamodels.WeatherHistoryDomainModel?>()
+            override fun observeHistoricalVineyardWeather(vineyardId:Long,startTimestamp:Long)=kotlinx.coroutines.flow.emptyFlow<List<com.rncoding.testvineshield.core.domain.datamodels.WeatherHistoryDomainModel>>()
+            override suspend fun refreshWeatherHistory(vineyardId:Long,latitude:Double,longitude:Double):AppResult<com.rncoding.testvineshield.core.domain.datamodels.WeatherHistoryRefreshResult,AppError> {
+                received=currentCoroutineContext()[com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext]
+                assertEquals(2L,assertNotNull(received).vineyardId)
+                if(logoutDuringRefresh) {sessions.clearSession();sessions.createSession(1)}
+                yield() // The original authority remains attached across suspension.
+                return AppResult.Success(com.rncoding.testvineshield.core.domain.datamodels.WeatherHistoryRefreshResult(2,86_400_001,0,0))
+            }
+        }
+        val evaluator=object : VineyardDiseaseRiskEvaluator {
+            override suspend fun evaluateVineyard(vineyardId:Long,calculatedAt:Long):VineyardDiseaseRiskEvaluationSummary {
+                assertSame(received,currentCoroutineContext()[com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext])
+                assertTrue(service.commit(capture(service),evaluation()))
+                return VineyardDiseaseRiskEvaluationSummary(vineyardId,calculatedAt,emptyList())
+            }
+        }
+        val authorizer=com.rncoding.testvineshield.core.domain.usecases.weather.AuthorizeWeatherHistoryBackgroundWorkUseCase(sessions,object : com.rncoding.testvineshield.core.domain.repository.VineyardWeatherLocationRepository {
+            override suspend fun getLocation(userId:Long,vineyardId:Long)=com.rncoding.testvineshield.core.domain.datamodels.VineyardWeatherLocation(vineyardId,42.0,23.0)
+        })
+        val refresh=com.rncoding.testvineshield.core.domain.usecases.weather.RefreshWeatherHistoryAndEvaluateRiskUseCase(weather,evaluator)
+        val foreground=com.rncoding.testvineshield.core.domain.usecases.weather.ExecuteForegroundWeatherHistoryRiskUseCase(com.rncoding.testvineshield.core.domain.startup.AppInitializer {},authorizer,refresh)
+        val outcome=foreground(1,2)
+        assertEquals(if(logoutDuringRefresh) com.rncoding.testvineshield.core.domain.scheduler.ForegroundWeatherOutcome.FAILED else com.rncoding.testvineshield.core.domain.scheduler.ForegroundWeatherOutcome.SUCCESS,outcome)
+        assertNull(currentCoroutineContext()[com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext])
+        assertEquals(if(logoutDuringRefresh) 0L else 1L,count())
+        if(logoutDuringRefresh) assertEquals(0,factoryCalls)
+    }
+    suspend fun foregroundCarriesPermitThroughWeatherAndRisk()=foregroundExecution(false)
+    suspend fun foregroundLogoutDuringRefreshCannotAdoptNewSession()=foregroundExecution(true)
+
 }

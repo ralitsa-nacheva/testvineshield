@@ -21,7 +21,10 @@ class ExecuteForegroundWeatherHistoryRiskUseCase(
             return ForegroundWeatherOutcome.REMOVE
         }
         val location = authorization.location
-        return when (val result = refresh(vineyardId, location.latitude, location.longitude)) {
+        val refreshed = kotlinx.coroutines.withContext(
+            com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(authorization.permit, vineyardId)
+        ) { refresh(vineyardId, location.latitude, location.longitude) }
+        return when (val result = refreshed) {
             is Result.Success -> if (result.data.hasPartialFailures) {
                 ForegroundWeatherOutcome.PARTIAL_FAILURE
             } else ForegroundWeatherOutcome.SUCCESS

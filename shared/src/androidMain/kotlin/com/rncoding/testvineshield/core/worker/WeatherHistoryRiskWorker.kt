@@ -70,11 +70,15 @@ class WeatherHistoryRiskWorker(
                     val location = authorization.location
 
                     when (
-                        val refreshResult = refreshWeatherHistoryAndEvaluateRisk()(
-                            vineyardId = location.vineyardId,
-                            latitude = location.latitude,
-                            longitude = location.longitude
-                        )
+                        val refreshResult = kotlinx.coroutines.withContext(
+                            com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(authorization.permit, location.vineyardId)
+                        ) {
+                            refreshWeatherHistoryAndEvaluateRisk()(
+                                vineyardId = location.vineyardId,
+                                latitude = location.latitude,
+                                longitude = location.longitude
+                            )
+                        }
                     ) {
                         is AppResult.Success -> Result.success()
 
