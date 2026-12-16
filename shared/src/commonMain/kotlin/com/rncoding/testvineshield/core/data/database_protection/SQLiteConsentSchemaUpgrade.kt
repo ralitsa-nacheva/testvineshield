@@ -2,6 +2,7 @@ package com.rncoding.testvineshield.core.data.database_protection
 
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
+import com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRevocationSchema
 import com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentSchema
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -21,6 +22,7 @@ internal class SQLiteConsentSchemaUpgrade {
         require(canonical.version == 17L) { "Expected generated target schema17." }
         require(validIdentity(canonical.identity)) { "Invalid canonical identity." }
         require(canonical.tables.keys.containsAll(ADDED_TABLES)) { "Missing canonical consent tables." }
+        require(canonical.triggers.mapNotNull { it.firstOrNull() }.toSet().containsAll(RiskAlertConsentRevocationSchema.names)) { "Missing canonical consent hooks." }
         require(canonical.triggers.none { it.getOrNull(1) == "room_master_table" })
         // Do not change connection policy inside a transaction, or accept shadow/attached objects.
         check(singleLong(connection, "PRAGMA foreign_keys") == 1L) { "Foreign keys must be enabled." }
@@ -50,10 +52,10 @@ internal class SQLiteConsentSchemaUpgrade {
             // The final identity must be the actual generated17 identity, never an invented hash.
             check(validIdentity(observed.identity)) { "Invalid source identity." }
             check(observed.tables == canonical.tables.filterKeys { it !in ADDED_TABLES } &&
-                observed.triggers == canonical.triggers && observed.views == canonical.views) {
+                observed.triggers == canonical.triggers.filterNot { it.firstOrNull() in RiskAlertConsentRevocationSchema.names } && observed.views == canonical.views) {
                 "Source schema differs from the reviewed additive projection."
             }
-            for (sql in RiskAlertConsentSchema.statements) {
+            for (sql in RiskAlertConsentSchema.statements + RiskAlertConsentRevocationSchema.statements) {
                 currentCoroutineContext().ensureActive()
                 connection.execSQL(sql)
             }

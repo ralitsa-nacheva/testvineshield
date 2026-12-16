@@ -14,6 +14,8 @@ data class RiskAlertConsentScope(
     }
 }
 
+enum class RiskAlertConsentAction { USER_DECISION, MONITORING_CHANGED, VINEYARD_CHANGED, MODEL_CHANGED, CATALOGUE_CHANGED }
+
 /** Missing decisions are OFF. Stored grant and current recipe eligibility remain distinct. */
 @ConsistentCopyVisibility
 data class RiskAlertConsentSnapshot internal constructor(
@@ -21,5 +23,6 @@ data class RiskAlertConsentSnapshot internal constructor(
     val granted: Boolean,
     val effective: Boolean,
     val updatedBy: Long?,
-    val updatedAt: Long?
+    val updatedAt: Long?,
+    val lastAction: RiskAlertConsentAction?
 )

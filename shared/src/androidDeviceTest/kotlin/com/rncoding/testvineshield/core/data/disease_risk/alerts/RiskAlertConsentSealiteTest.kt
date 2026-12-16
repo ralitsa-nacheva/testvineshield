@@ -37,4 +37,22 @@ class RiskAlertConsentSealiteTest {
  @Test fun malformedStoredUtf8IsRejected()=runTest { runCheck { malformedStoredUtf8IsRejected() } }
  @Test fun auditInsertFailureRollsBackDecision()=runTest { runCheck { auditInsertFailureRollsBackDecision() } }
  @Test fun failedRevocationDoesNotLosePriorDecisionOrAudit()=runTest { runCheck { failedRevocationDoesNotLosePriorDecisionOrAudit() } }
+ @Test fun monitoringOffOnCannotReviveGrant()=runTest { runCheck { monitoringOffOnCannotReviveGrant() } }
+ @Test fun dateChangeAndReturnCannotReviveGrant()=runTest { runCheck { dateChangeAndReturnCannotReviveGrant() } }
+ @Test fun ownerTransferAndReturnCannotReviveGrant()=runTest { runCheck { ownerTransferAndReturnCannotReviveGrant() } }
+ @Test fun locationChangeAndReturnCannotReviveGrant()=runTest { runCheck { locationChangeAndReturnCannotReviveGrant() } }
+ @Test fun noOpSourceUpdatesDoNotRevokeOrAudit()=runTest { runCheck { noOpSourceUpdatesDoNotRevokeOrAudit() } }
+ @Test fun modelStateMismatchRevokesWithoutInventingActor()=runTest { runCheck { modelStateMismatchRevokesWithoutInventingActor() } }
+ @Test fun matchingModelStateDoesNotRevokeConsent()=runTest { runCheck { matchingModelStateDoesNotRevokeConsent() } }
+ @Test fun modelUpdateAndReturnCannotReviveConsent()=runTest { runCheck { modelUpdateAndReturnCannotReviveConsent() } }
+ @Test fun catalogueChangeAndReturnCannotReviveConsent()=runTest { runCheck { catalogueChangeAndReturnCannotReviveConsent() } }
+ @Test fun explicitRegrantAfterRevocationRecordsRealOwner()=runTest { runCheck { explicitRegrantAfterRevocationRecordsRealOwner() } }
+ @Test fun auditFailureAbortsSourceMutationAndRevocation()=runTest { runCheck { auditFailureAbortsSourceMutationAndRevocation() } }
+ @Test fun outerRollbackRestoresSourceConsentAndAudit()=runTest { runCheck { outerRollbackRestoresSourceConsentAndAudit() } }
+ @Test fun revisionExhaustionAbortsSourceChange()=runTest { runCheck { revisionExhaustionAbortsSourceChange() } }
+ @Test fun otherVineyardDoesNotRevokeConsent()=runTest { runCheck { otherVineyardDoesNotRevokeConsent() } }
+ @Test fun workspaceTransferAndReturnCannotReviveConsent()=runTest { runCheck { workspaceTransferAndReturnCannotReviveConsent() } }
+ @Test fun blockMoveAndReturnCannotReviveConsent()=runTest { runCheck { blockMoveAndReturnCannotReviveConsent() } }
+ @Test fun systemRevocationCannotCarryHumanActor()=runTest { runCheck { systemRevocationCannotCarryHumanActor() } }
+ @Test fun unrelatedWeatherRowsDoNotRevokeConsent()=runTest { runCheck { unrelatedWeatherRowsDoNotRevokeConsent() } }
 }

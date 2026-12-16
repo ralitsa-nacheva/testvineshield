@@ -10,7 +10,7 @@ import kotlin.test.*
 internal class SQLiteConsentSchemaUpgradeChecks(private val driver: SQLiteDriver, private val path: String) {
     private val sourceIdentity = "11111111111111111111111111111111"
     private val targetIdentity = "22222222222222222222222222222222"
-    private val ddl get() = com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentSchema.statements
+    private val ddl get() = com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentSchema.statements + com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRevocationSchema.statements
     private fun open(): SQLiteConnection = driver.open(path).also {
         it.execSQL("PRAGMA foreign_keys=ON"); it.execSQL("PRAGMA synchronous=FULL")
     }
@@ -20,16 +20,18 @@ internal class SQLiteConsentSchemaUpgradeChecks(private val driver: SQLiteDriver
             "CREATE TABLE user(user_id INTEGER PRIMARY KEY AUTOINCREMENT,credential BLOB NOT NULL,label TEXT NOT NULL,optional TEXT)",
             "CREATE UNIQUE INDEX index_user_label ON user(label)",
             "CREATE TABLE security_settings(user_id INTEGER PRIMARY KEY,payload BLOB NOT NULL)",
-            "CREATE TABLE vineyard(vineyard_id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL)",
+            "CREATE TABLE vineyard(vineyard_id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL,latitude REAL,longitude REAL,time_zone TEXT,elevation REAL)",
             "CREATE TABLE block(block_id INTEGER PRIMARY KEY,vineyard_id INTEGER NOT NULL)",
-            "CREATE TABLE disease(disease_id INTEGER PRIMARY KEY)",
+            "CREATE TABLE disease(disease_id INTEGER PRIMARY KEY,code TEXT,is_predefined INTEGER,workspace_id INTEGER)",
             "CREATE TABLE disease_risk_evaluation(evaluation_id INTEGER PRIMARY KEY AUTOINCREMENT,payload BLOB)",
             "CREATE TABLE disease_risk_monitoring_configuration(vineyard_id INTEGER NOT NULL,block_id INTEGER NOT NULL,disease_id INTEGER NOT NULL,model_type TEXT NOT NULL,monitoring_start_date TEXT NOT NULL,enabled INTEGER NOT NULL,PRIMARY KEY(vineyard_id,block_id,disease_id,model_type))",
+            "CREATE TABLE workspace(workspace_id INTEGER PRIMARY KEY,owner_user_id INTEGER)",
+            "CREATE TABLE disease_risk_model_state(vineyard_id INTEGER,block_id INTEGER,disease_id INTEGER,model_type TEXT,model_version TEXT)",
             "CREATE TABLE room_master_table(id INTEGER PRIMARY KEY,identity_hash TEXT)",
             "INSERT INTO room_master_table VALUES(42,'$sourceIdentity')",
             "INSERT INTO user VALUES(1,X'0001FF','Unicode α',NULL),(99,X'8000','second','kept')",
             "INSERT INTO security_settings VALUES(1,X'00FF'),(99,X'010080')",
-            "INSERT INTO vineyard VALUES(2,1)", "INSERT INTO block VALUES(3,2)", "INSERT INTO disease VALUES(4)",
+            "INSERT INTO vineyard(vineyard_id,user_id) VALUES(2,1)", "INSERT INTO block VALUES(3,2)", "INSERT INTO disease(disease_id) VALUES(4)",
             "INSERT INTO disease_risk_evaluation VALUES(88,X'00FF')", "DELETE FROM disease_risk_evaluation",
             "INSERT INTO disease_risk_monitoring_configuration VALUES(2,3,4,'DOWNY_MILDEW_SECONDARY','2026-12-01',1)",
             "PRAGMA user_version=16"
@@ -88,8 +90,8 @@ internal class SQLiteConsentSchemaUpgradeChecks(private val driver: SQLiteDriver
     suspend fun currentSchemaRetryPreservesConsentAndAudit() {
         val target=canonical();upgrade(target)
         open().use {c ->
-            c.execSQL("INSERT INTO risk_alert_consent VALUES(1,2,3,4,'DOWNY_MILDEW_SECONDARY',1,1,'2026-12-01','model-v1','risk-alert-consent-v1',1,100)")
-            c.execSQL("INSERT INTO risk_alert_consent_audit VALUES(1,2,3,4,'DOWNY_MILDEW_SECONDARY',1,1,'2026-12-01','model-v1','risk-alert-consent-v1',1,100)")
+            c.execSQL("INSERT INTO risk_alert_consent VALUES(1,2,3,4,'DOWNY_MILDEW_SECONDARY',1,1,'2026-12-01','model-v1','risk-alert-consent-v1',1,100,'USER_DECISION')")
+            c.execSQL("INSERT INTO risk_alert_consent_audit VALUES(1,2,3,4,'DOWNY_MILDEW_SECONDARY',1,1,'2026-12-01','model-v1','risk-alert-consent-v1',1,100,'USER_DECISION')")
         }
         assertEquals(ConsentSchemaUpgradeOutcome.AlreadyCurrent,upgrade(target))
         open().use {c -> for(table in listOf("risk_alert_consent","risk_alert_consent_audit")) c.prepare("SELECT enabled,revision FROM $table").use {
