@@ -73,7 +73,10 @@ internal suspend fun VineshieldDatabase.insertDiseaseRiskTestData():
             description = "Test disease",
             vectors = "",
             factors = "",
-            treatmentSuggestion = ""
+            treatmentSuggestion = "",
+            // Shared catalogue fixture; custom entries require an owned workspace.
+            isPredefined = true,
+            workspaceId = null
         )
     )
 

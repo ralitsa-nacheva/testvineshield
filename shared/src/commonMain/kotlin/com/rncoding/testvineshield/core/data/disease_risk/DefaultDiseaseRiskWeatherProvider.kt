@@ -20,13 +20,10 @@ class DefaultDiseaseRiskWeatherProvider(
             return emptyList()
         }
 
-        return weatherHistoryDao
-            .riskWindow(
-                id = vineyardId,
-                start = startTimestamp,
-                end = endTimestamp
-            )
-            .map { entity ->
+        val rows=weatherHistoryDao.riskWindow(id=vineyardId,start=startTimestamp,end=endTimestamp)
+        // DAO returns at most limit+1. Reject instead of calculating over a truncated window.
+        require(rows.size<=50_000) { "Risk weather window is too large." }
+        return rows.map { entity ->
                 entity.toRiskWeatherPoint()
             }
             .let(weatherEnricher::enrich)

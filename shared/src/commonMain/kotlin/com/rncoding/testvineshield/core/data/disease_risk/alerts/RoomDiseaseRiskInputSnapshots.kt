@@ -1,0 +1,69 @@
+package com.rncoding.testvineshield.core.data.disease_risk.alerts
+
+import androidx.room.RoomDatabase
+import com.rncoding.testvineshield.core.data.disease_risk.DiseaseRiskStateCodec
+import com.rncoding.testvineshield.core.domain.disease_risk.*
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Real data freshness boundary. Session/worker authority and automation consent remain caller concerns. */
+class RoomDiseaseRiskInputSnapshots internal constructor(
+    private val transactions:RiskSnapshotTransactions,
+    private val factory:DiseaseRiskInputFactory,
+    private val persistence:DiseaseRiskPersistence,
+    codec:DiseaseRiskStateCodec
+):DiseaseRiskInputSnapshots {
+    constructor(database:RoomDatabase,inputFactory:DiseaseRiskInputFactory,persistence:DiseaseRiskPersistence,stateCodec:DiseaseRiskStateCodec):
+        this(RoomRiskSnapshotTransactions(database),inputFactory,persistence,stateCodec)
+    private val issuer=Any()
+    private val writer=RiskEvaluationSqlWriter(codec)
+    private class Ticket(val issuer:Any,val type:DiseaseRiskModelType,val version:String,val vineyard:Long,val block:Long,val disease:Long,
+        val time:Long,override val loadedState:DiseaseRiskPersistence.StateLoadResult,private val input:DiseaseRiskInputResult?,
+        val start:Long?,val end:Long?,val stamp:String):DiseaseRiskInputSnapshot() {
+        val mutex=Mutex();var consumed=false
+        override val inputResult:DiseaseRiskInputResult? get()=copyInput(input)
+    }
+    override suspend fun capture(model:DiseaseRiskModel,vineyardId:Long,blockId:Long,diseaseId:Long,calculatedAt:Long):DiseaseRiskInputSnapshot = transactions.read { sql ->
+        currentCoroutineContext().ensureActive();require(calculatedAt>=0)
+        // Check scope and bound state/host source cells before the existing DAO providers read them.
+        RiskInputSourceStamp(sql).capture(vineyardId,blockId,diseaseId,model.modelType,null,null)
+        val loaded=persistence.loadState(vineyardId,blockId,diseaseId,model)
+        val canBuild=loaded is DiseaseRiskPersistence.StateLoadResult.Loaded || loaded==DiseaseRiskPersistence.StateLoadResult.NotFound
+        val input=if(canBuild) copyInput(factory.createInput(model.modelType,diseaseId,vineyardId,blockId,calculatedAt,
+            (loaded as? DiseaseRiskPersistence.StateLoadResult.Loaded)?.state)) else null
+        val weather=(input as? DiseaseRiskInputResult.Success)?.input?.hourlyWeather
+        val start=weather?.firstOrNull()?.timestamp
+        val end=weather?.lastOrNull()?.timestamp?.also { require(it<=Long.MAX_VALUE-3_600_000L) }?.plus(3_600_000L)
+        if(input is DiseaseRiskInputResult.Success) require(start!=null && end!=null && start>=0 && end>start && end<=calculatedAt) { "Risk input weather bounds are invalid." }
+        val stamp=RiskInputSourceStamp(sql).capture(vineyardId,blockId,diseaseId,model.modelType,start,end)
+        Ticket(issuer,model.modelType,model.modelVersion,vineyardId,blockId,diseaseId,calculatedAt,loaded,input,start,end,stamp)
+    }
+    override suspend fun commit(snapshot:DiseaseRiskInputSnapshot,evaluation:DiseaseRiskModelEvaluation):Boolean {
+        val ticket=snapshot as? Ticket ?: return false
+        if(ticket.issuer!==issuer) return false
+        return ticket.mutex.withLock {
+            if(ticket.consumed) return@withLock false
+            ticket.consumed=true
+            val r=evaluation.result
+            require(r.vineyardId==ticket.vineyard && r.blockId==ticket.block && r.diseaseId==ticket.disease &&
+                r.modelType==ticket.type && r.modelVersion==ticket.version && r.calculatedAt==ticket.time) { "Evaluation differs from captured request." }
+            if(ticket.inputResult !is DiseaseRiskInputResult.Success) return@withLock false
+            transactions.write { sql ->
+                currentCoroutineContext().ensureActive()
+                val fresh=try { RiskInputSourceStamp(sql).capture(ticket.vineyard,ticket.block,ticket.disease,ticket.type,ticket.start,ticket.end) }
+                catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch(_:IllegalStateException) { return@write false }
+                if(fresh!=ticket.stamp) return@write false
+                writer.write(sql,evaluation);currentCoroutineContext().ensureActive();true
+            }
+        }
+    }
+    private companion object {
+        fun copyInput(value:DiseaseRiskInputResult?):DiseaseRiskInputResult? = if(value is DiseaseRiskInputResult.Success)
+            DiseaseRiskInputResult.Success(value.input.copy(hourlyWeather=value.input.hourlyWeather.map { it.copy() },
+                dailyWeather=value.input.dailyWeather.map { it.copy() },hostContext=value.input.hostContext.copy(
+                    observedSymptoms=value.input.hostContext.observedSymptoms.map { it.copy() }))) else value
+    }
+}

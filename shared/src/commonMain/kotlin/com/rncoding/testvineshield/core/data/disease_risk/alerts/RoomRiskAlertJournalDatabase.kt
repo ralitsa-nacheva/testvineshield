@@ -13,7 +13,7 @@ internal class RoomRiskAlertJournalDatabase(private val database: RoomDatabase) 
             block(RoomJournalSql(this))
         } }
 }
-private class RoomJournalSql(private val connection: PooledConnection) : RiskAlertJournalSql {
+internal class RoomJournalSql(private val connection: PooledConnection) : RiskAlertJournalSql {
     override suspend fun <T> statement(sql: String, block: (SQLiteStatement) -> T): T =
         connection.usePrepared(sql) { block(it) }
 }

@@ -1,0 +1,38 @@
+package com.rncoding.testvineshield.core.data.disease_risk.alerts
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+class RiskInputSnapshotTest {
+ private suspend fun runCheck(action:suspend RiskInputSnapshotChecks.()->Unit)=withContext(Dispatchers.IO) {
+  val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"risk-snapshot-${UUID.randomUUID()}");check(root.mkdirs())
+  try { val checks=RiskInputSnapshotChecks(BundledSQLiteDriver(),File(root,"snapshot.db").absolutePath);checks.initialize();action(checks) }
+  finally { check(root.deleteRecursively()) }
+ }
+ @Test fun unchangedInputCommitsViaRealWriter()=runTest { runCheck { unchangedInputCommitsViaRealWriter() } }
+ @Test fun amendedWeatherRejectsStaleResult()=runTest { runCheck { amendedWeatherRejectsStaleResult() } }
+ @Test fun changedGenerationRejectsEvenIdenticalWeather()=runTest { runCheck { changedGenerationRejectsEvenIdenticalWeather() } }
+ @Test fun disabledConfigurationRejectsStaleResult()=runTest { runCheck { disabledConfigurationRejectsStaleResult() } }
+ @Test fun changedStateRejectsStaleResult()=runTest { runCheck { changedStateRejectsStaleResult() } }
+ @Test fun insertedOccurrenceRejectsStaleResult()=runTest { runCheck { insertedOccurrenceRejectsStaleResult() } }
+ @Test fun newStageObservationRejectsStaleResult()=runTest { runCheck { newStageObservationRejectsStaleResult() } }
+ @Test fun changedOwnerRejectsStaleResult()=runTest { runCheck { changedOwnerRejectsStaleResult() } }
+ @Test fun deletedBlockRejectsStaleResult()=runTest { runCheck { deletedBlockRejectsStaleResult() } }
+ @Test fun unrelatedOwnerChangeDoesNotReject()=runTest { runCheck { unrelatedOwnerChangeDoesNotReject() } }
+ @Test fun consumedTicketCannotWriteTwice()=runTest { runCheck { consumedTicketCannotWriteTwice() } }
+ @Test fun foreignIssuerCannotUseTicket()=runTest { runCheck { foreignIssuerCannotUseTicket() } }
+ @Test fun wrongEvaluationScopeCannotBeCommitted()=runTest { runCheck { wrongEvaluationScopeCannotBeCommitted() } }
+ @Test fun partialInputRemainsTypedAndCannotCommit()=runTest { runCheck { partialInputRemainsTypedAndCannotCommit() } }
+ @Test fun missingScopeStopsBeforeFactory()=runTest { runCheck { missingScopeStopsBeforeFactory() } }
+ @Test fun callerCannotMutateRetainedWeatherList()=runTest { runCheck { callerCannotMutateRetainedWeatherList() } }
+ @Test fun privateDiseaseOtherWorkspaceIsRejected()=runTest { runCheck { privateDiseaseOtherWorkspaceIsRejected() } }
+ @Test fun oversizedStateFailsBeforeDaoMaterialization()=runTest { runCheck { oversizedStateFailsBeforeDaoMaterialization() } }
+ @Test fun malformedUtf8FailsBeforeFactory()=runTest { runCheck { malformedUtf8FailsBeforeFactory() } }
+ @Test fun malformedUtf8AmendmentCannotCollapseDuringCommit()=runTest { runCheck { malformedUtf8AmendmentCannotCollapseDuringCommit() } }
+ @Test fun concurrentUseOfOneTicketCommitsOnlyOnce()=runTest { runCheck { concurrentUseOfOneTicketCommitsOnlyOnce() } }
+ @Test fun cancellationBeforeCommitRollsBackAndConsumesTicket()=runTest { runCheck { cancellationBeforeCommitRollsBackAndConsumesTicket() } }
+}

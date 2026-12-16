@@ -20,6 +20,8 @@ import com.rncoding.testvineshield.core.data.disease_risk.DiseaseRiskEngineImpl
 import com.rncoding.testvineshield.core.data.disease_risk.DiseaseRiskInputFactoryImpl
 import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskEngine
 import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskInputFactory
+import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskInputSnapshots
+import com.rncoding.testvineshield.core.data.disease_risk.alerts.RoomDiseaseRiskInputSnapshots
 import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabase
 import com.rncoding.testvineshield.core.data.local.database.daos.ActivityDao
 import com.rncoding.testvineshield.core.data.local.database.daos.BlockDao
@@ -515,12 +517,19 @@ val commonModule =
             )
         }
 
+        single<DiseaseRiskInputSnapshots> {
+            RoomDiseaseRiskInputSnapshots(
+                database = get<VineshieldDatabase>(),
+                inputFactory = get<DiseaseRiskInputFactory>(),
+                persistence = get<DiseaseRiskPersistence>(),
+                stateCodec = get<DiseaseRiskStateCodec>()
+            )
+        }
         single<DiseaseRiskEngine> {
             DiseaseRiskEngineImpl(
-                modelRegistry = get(),
-                inputFactory = get(),
-                persistence = get(),
-                coordinator = get()
+                modelRegistry = get<DiseaseRiskModelRegistry>(),
+                inputSnapshots = get<DiseaseRiskInputSnapshots>(),
+                coordinator = get<DiseaseRiskEvaluationCoordinator>()
             )
         }
 

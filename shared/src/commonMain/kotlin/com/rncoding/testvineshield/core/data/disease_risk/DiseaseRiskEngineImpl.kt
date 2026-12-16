@@ -6,8 +6,7 @@ import kotlinx.coroutines.CancellationException
 
 class DiseaseRiskEngineImpl(
     private val modelRegistry: DiseaseRiskModelRegistry,
-    private val inputFactory: DiseaseRiskInputFactory,
-    private val persistence: DiseaseRiskPersistence,
+    private val inputSnapshots: DiseaseRiskInputSnapshots,
     private val coordinator: DiseaseRiskEvaluationCoordinator
 ) : DiseaseRiskEngine {
 
@@ -43,14 +42,10 @@ class DiseaseRiskEngineImpl(
                     reason = "No disease-risk model registered for $modelType."
                 )
 
-            // 2. Restore the model's previously persisted state.
+            val captured=inputSnapshots.capture(model,vineyardId,blockId,diseaseId,calculatedAt)
+            // 2. Restore the model's state from the same captured reader snapshot.
             val previousState = when (
-                val loaded = persistence.loadState(
-                    vineyardId = vineyardId,
-                    blockId = blockId,
-                    diseaseId = diseaseId,
-                    model = model
-                )
+                val loaded = captured.loadedState
             ) {
                 DiseaseRiskPersistence.StateLoadResult.NotFound -> null
 
@@ -71,14 +66,7 @@ class DiseaseRiskEngineImpl(
 
             // 3. Build and validate the input.
             val input = when (
-                val inputResult = inputFactory.createInput(
-                    modelType = modelType,
-                    diseaseId = diseaseId,
-                    vineyardId = vineyardId,
-                    blockId = blockId,
-                    calculatedAt = calculatedAt,
-                    previousState = previousState
-                )
+                val inputResult = requireNotNull(captured.inputResult)
             ) {
                 is DiseaseRiskInputResult.Success ->
                     inputResult.input
@@ -141,7 +129,8 @@ class DiseaseRiskEngineImpl(
             )
 
             // 5. Persist the evaluation and next state together.
-            persistence.saveEvaluation(evaluation)
+            if(!inputSnapshots.commit(captured,evaluation)) return DiseaseRiskEngineResult.Failure(
+                reason="Risk inputs changed during evaluation. Refresh and retry.")
 
             return DiseaseRiskEngineResult.Success(
                 evaluation = evaluation

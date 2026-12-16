@@ -1,0 +1,112 @@
+package com.rncoding.testvineshield.core.data.disease_risk.alerts
+
+import androidx.sqlite.*
+import com.rncoding.testvineshield.core.data.backup.*
+import com.rncoding.testvineshield.core.data.disease_risk.DiseaseRiskStateCodec
+import com.rncoding.testvineshield.core.domain.disease_risk.*
+import kotlinx.coroutines.*
+import kotlin.test.*
+
+/** No @Test/native initializer: wrappers own disposable SQLite/Sealite files. Not generated Room. */
+internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private val path:String) {
+    private var active:RiskAlertJournalSql?=null
+    private var factoryCalls=0
+    private var partial=false
+    private val type=DiseaseRiskModelType.DOWNY_MILDEW_SECONDARY
+    private val version="DOWNY_SECONDARY_GROWCARE_V5"
+    private val model=object : DiseaseRiskModel {
+        override val modelType=type;override val modelVersion=version
+        override fun evaluate(input:DiseaseRiskInput,previousState:DiseaseRiskModelState?,calculatedAt:Long)=evaluation()
+    }
+    private val tx=object : RiskSnapshotTransactions {
+        private suspend fun <T> run(write:Boolean,block:suspend(RiskAlertJournalSql)->T):T = driver.open(path).use { c ->
+            c.execSQL("BEGIN ${if(write) "IMMEDIATE" else "DEFERRED"}")
+            val sql=object : RiskAlertJournalSql { override suspend fun <R> statement(sql:String,block:(SQLiteStatement)->R):R=c.prepare(sql).use(block) }
+            active=sql
+            try { val value=block(sql);currentCoroutineContext().ensureActive();c.execSQL("COMMIT");value }
+            catch(error:Throwable) { try { c.execSQL("ROLLBACK") } catch(rollback:Throwable) { if(rollback!==error) error.addSuppressed(rollback) };throw error }
+            finally { active=null }
+        }
+        override suspend fun <T> read(block:suspend(RiskAlertJournalSql)->T):T=run(false,block)
+        override suspend fun <T> write(block:suspend(RiskAlertJournalSql)->T):T=run(true,block)
+    }
+    private val persistence=object : DiseaseRiskPersistence {
+        override suspend fun loadState(vineyardId:Long,blockId:Long,diseaseId:Long,model:DiseaseRiskModel):DiseaseRiskPersistence.StateLoadResult {
+            check(active!=null);return DiseaseRiskPersistence.StateLoadResult.NotFound
+        }
+        override suspend fun saveEvaluation(evaluation:DiseaseRiskModelEvaluation) { error("Separate persistence save must not run") }
+    }
+    private val factory=object : DiseaseRiskInputFactory {
+        override suspend fun createInput(modelType:DiseaseRiskModelType,diseaseId:Long,vineyardId:Long,blockId:Long,calculatedAt:Long,previousState:DiseaseRiskModelState?):DiseaseRiskInputResult {
+            factoryCalls++;val sql=checkNotNull(active)
+            if(partial) return DiseaseRiskInputResult.InsufficientWeather("controlled missing evidence")
+            val points=sql.statement("SELECT timestamp,temperature_2m FROM weather_history WHERE vineyard_id=2 ORDER BY timestamp") { s -> buildList {
+                while(s.step()) add(DiseaseRiskWeatherPoint(s.getLong(0),s.getDouble(1),80.0,10.0,0.0,0.2,0.2,null,false))
+            } }
+            return DiseaseRiskInputResult.Success(DiseaseRiskInput(diseaseId,vineyardId,blockId,"UTC",points,emptyList(),DiseaseRiskHostContext(null,null,emptyList())))
+        }
+    }
+    private fun store(transactions:RiskSnapshotTransactions=tx)=RoomDiseaseRiskInputSnapshots(transactions,factory,persistence,DiseaseRiskStateCodec())
+    fun initialize() = driver.open(path).use { c ->
+        c.execSQL("PRAGMA journal_mode=WAL")
+        for(spec in BackupTablePolicy.tables) {
+            val fields=BackupImportFields.tables.getValue(spec.name)
+            val cols=spec.columns.joinToString(",") { name ->
+                val t=fields.getValue(name).removeSuffix("?");"\"$name\" "+when(t) { "Double" -> "REAL";"Long","Int","Boolean" -> "INTEGER";else -> "TEXT" }
+            }
+            val pk=spec.primaryKey.joinToString(",") { "\"$it\"" }
+            c.execSQL("CREATE TABLE \"${spec.name}\" ($cols,PRIMARY KEY($pk))")
+        }
+        c.execSQL("INSERT INTO vineyard(vineyard_id,user_id,latitude,longitude,time_zone) VALUES(2,1,42,23,'UTC'),(20,9,40,22,'UTC')")
+        c.execSQL("INSERT INTO block(block_id,vineyard_id) VALUES(3,2)")
+        c.execSQL("INSERT INTO disease(disease_id,is_predefined,code) VALUES(4,1,'GRAPE_DOWNY_MILDEW')")
+        c.execSQL("INSERT INTO weather_source VALUES(2,'generation-1')")
+        c.execSQL("INSERT INTO disease_risk_monitoring_configuration VALUES(2,3,4,'DOWNY_MILDEW_SECONDARY','1970-01-01',1)")
+        for(i in 0..23) {
+            c.execSQL("INSERT INTO weather_history(weather_id,vineyard_id,timestamp,temperature_2m,is_day) VALUES(${i+1},2,${i*3_600_000L},20,0)")
+            c.execSQL("INSERT INTO weather_history_source VALUES(${i+1},'generation-1',100,42,23,'UTC')")
+        }
+    }
+    private fun mutate(sql:String)=driver.open(path).use { it.execSQL(sql) }
+    private fun count()=driver.open(path).use { c -> c.prepare("SELECT count(*) FROM disease_risk_evaluation").use { check(it.step());it.getLong(0) } }
+    private suspend fun capture(s:RoomDiseaseRiskInputSnapshots)=s.capture(model,2,3,4,86_400_001)
+    private fun evaluation()=DiseaseRiskModelEvaluation(DiseaseRiskResult(4,2,3,86_400_001,type,version,
+        DiseaseRiskEvaluationStatus.CALCULATED,DiseaseRiskLevel.HIGH,DiseaseRiskConfidence.MODERATE,DiseaseRiskEvent.SECONDARY_INFECTION_CONDITIONS,2.0,emptyList()),null)
+    suspend fun unchangedInputCommitsViaRealWriter() { val s=store();assertTrue(s.commit(capture(s),evaluation()));assertEquals(1L,count()) }
+    private suspend fun stale(change:String) { val s=store();val t=capture(s);mutate(change);assertFalse(s.commit(t,evaluation()));assertEquals(0L,count()) }
+    suspend fun amendedWeatherRejectsStaleResult()=stale("UPDATE weather_history SET temperature_2m=21 WHERE weather_id=1")
+    suspend fun changedGenerationRejectsEvenIdenticalWeather()=stale("UPDATE weather_source SET generation='generation-2'")
+    suspend fun disabledConfigurationRejectsStaleResult()=stale("UPDATE disease_risk_monitoring_configuration SET enabled=0")
+    suspend fun changedStateRejectsStaleResult()=stale("INSERT INTO disease_risk_model_state VALUES(2,3,4,'DOWNY_MILDEW_SECONDARY','v','x','{}',99)")
+    suspend fun insertedOccurrenceRejectsStaleResult()=stale("INSERT INTO disease_occurrence(occurrence_id,vineyard_id,block_id,disease_id,status,observed_at,severity) VALUES(7,2,3,4,'active','1970-01-01',50)")
+    suspend fun newStageObservationRejectsStaleResult()=stale("INSERT INTO block_stage_observation VALUES(3,'1970-01-01','flowering')")
+    suspend fun changedOwnerRejectsStaleResult()=stale("UPDATE vineyard SET user_id=8 WHERE vineyard_id=2")
+    suspend fun deletedBlockRejectsStaleResult()=stale("DELETE FROM block WHERE block_id=3")
+    suspend fun unrelatedOwnerChangeDoesNotReject() { val s=store();val t=capture(s);mutate("UPDATE vineyard SET latitude=41 WHERE vineyard_id=20");assertTrue(s.commit(t,evaluation())) }
+    suspend fun consumedTicketCannotWriteTwice() { val s=store();val t=capture(s);assertTrue(s.commit(t,evaluation()));assertFalse(s.commit(t,evaluation()));assertEquals(1L,count()) }
+    suspend fun foreignIssuerCannotUseTicket() { val a=store();val t=capture(a);assertFalse(store().commit(t,evaluation()));assertTrue(a.commit(t,evaluation())) }
+    suspend fun wrongEvaluationScopeCannotBeCommitted() { val s=store();val t=capture(s);assertFailsWith<IllegalArgumentException> { s.commit(t,evaluation().copy(result=evaluation().result.copy(blockId=88))) };assertEquals(0L,count()) }
+    suspend fun partialInputRemainsTypedAndCannotCommit() { partial=true;val s=store();val t=capture(s);assertIs<DiseaseRiskInputResult.InsufficientWeather>(t.inputResult);assertFalse(s.commit(t,evaluation()));assertEquals(0L,count()) }
+    suspend fun missingScopeStopsBeforeFactory() { mutate("DELETE FROM block WHERE block_id=3");assertFails { capture(store()) };assertEquals(0,factoryCalls) }
+    suspend fun callerCannotMutateRetainedWeatherList() { val s=store();val t=capture(s);val a=assertIs<DiseaseRiskInputResult.Success>(t.inputResult);(a.input.hourlyWeather as MutableList).clear();assertEquals(24,assertIs<DiseaseRiskInputResult.Success>(t.inputResult).input.hourlyWeather.size);assertTrue(s.commit(t,evaluation())) }
+    suspend fun privateDiseaseOtherWorkspaceIsRejected() { mutate("INSERT INTO workspace VALUES(8,9)");mutate("UPDATE disease SET is_predefined=0,workspace_id=8");assertFails { capture(store()) };assertEquals(0,factoryCalls) }
+    suspend fun oversizedStateFailsBeforeDaoMaterialization() { mutate("INSERT INTO disease_risk_model_state VALUES(2,3,4,'DOWNY_MILDEW_SECONDARY','v','x',printf('%.*c',1048577,'x'),99)");assertFails { capture(store()) };assertEquals(0,factoryCalls) }
+    suspend fun malformedUtf8FailsBeforeFactory() { mutate("UPDATE vineyard SET time_zone=CAST(X'FF' AS TEXT) WHERE vineyard_id=2");assertFails { capture(store()) };assertEquals(0,factoryCalls) }
+    suspend fun malformedUtf8AmendmentCannotCollapseDuringCommit()=stale("UPDATE vineyard SET time_zone=CAST(X'FE' AS TEXT) WHERE vineyard_id=2")
+    suspend fun concurrentUseOfOneTicketCommitsOnlyOnce() = coroutineScope {
+        val s=store();val t=capture(s)
+        val outcomes=listOf(async(Dispatchers.IO) { s.commit(t,evaluation()) },async(Dispatchers.IO) { s.commit(t,evaluation()) }).awaitAll()
+        assertEquals(1,outcomes.count { it });assertEquals(1L,count())
+    }
+    suspend fun cancellationBeforeCommitRollsBackAndConsumesTicket() {
+        val boundary=object : RiskSnapshotTransactions {
+            override suspend fun <T> read(block:suspend(RiskAlertJournalSql)->T):T=tx.read(block)
+            override suspend fun <T> write(block:suspend(RiskAlertJournalSql)->T):T=tx.write { sql ->
+                block(sql);throw CancellationException("controlled cancellation after evaluation insert")
+            }
+        }
+        val s=store(boundary);val ticket=capture(s)
+        assertFailsWith<CancellationException> { s.commit(ticket,evaluation()) }
+        assertEquals(0L,count());assertFalse(s.commit(ticket,evaluation()))
+    }
+}

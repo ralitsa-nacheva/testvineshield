@@ -135,6 +135,7 @@ class DiseaseRiskEngineImplTest {
     private inner class Fixture(
         registerModel: Boolean = true
     ) {
+        var stale=false
         val model = FakeModel()
         val factory = FakeInputFactory()
         val persistence = FakePersistence()
@@ -143,8 +144,21 @@ class DiseaseRiskEngineImplTest {
             modelRegistry = DiseaseRiskModelRegistry(
                 if (registerModel) listOf(model) else emptyList()
             ),
-            inputFactory = factory,
-            persistence = persistence,
+            inputSnapshots = object : DiseaseRiskInputSnapshots {
+                override suspend fun capture(model:DiseaseRiskModel,vineyardId:Long,blockId:Long,diseaseId:Long,calculatedAt:Long):DiseaseRiskInputSnapshot {
+                    val state=persistence.loadState(vineyardId,blockId,diseaseId,model)
+                    val result=if(state is DiseaseRiskPersistence.StateLoadResult.Loaded || state==DiseaseRiskPersistence.StateLoadResult.NotFound)
+                        factory.createInput(model.modelType,diseaseId,vineyardId,blockId,calculatedAt,(state as? DiseaseRiskPersistence.StateLoadResult.Loaded)?.state) else null
+                    return object : DiseaseRiskInputSnapshot() {
+                        override val loadedState=state
+                        override val inputResult=result
+                    }
+                }
+                override suspend fun commit(snapshot:DiseaseRiskInputSnapshot,evaluation:DiseaseRiskModelEvaluation):Boolean {
+                    if(stale) return false
+                    persistence.saveEvaluation(evaluation);return true
+                }
+            },
             coordinator = DiseaseRiskEvaluationCoordinator()
         )
 
@@ -379,5 +393,9 @@ class DiseaseRiskEngineImplTest {
 
         assertEquals(0, fixture.model.callCount)
         assertEquals(0, fixture.persistence.saveCount)
+    }
+    @Test fun staleCapturedInputsDoNotPersistCalculatedResult() = runBlocking {
+        val f=Fixture();f.stale=true
+        assertIs<DiseaseRiskEngineResult.Failure>(f.evaluate());assertEquals(1,f.model.callCount);assertEquals(0,f.persistence.saveCount)
     }
 }
