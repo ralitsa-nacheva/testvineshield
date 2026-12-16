@@ -41,4 +41,17 @@ class RiskAlertJournalPersistenceTest {
     @Test fun privateCatalogueMustBelongToOwnerWorkspace() = runTest { runCheck { privateCatalogueMustBelongToOwnerWorkspace() } }
     @Test fun duplicateDoesNotBypassCurrentAuthority() = runTest { runCheck { duplicateDoesNotBypassCurrentAuthority() } }
     @Test fun portableHistoryPreservesOriginAndRemainsInert() = runTest { runCheck { portableHistoryPreservesOriginAndRemainsInert() } }
+    @Test fun productionStateCodecPersistsAlongsideJournal() = runTest { runCheck { productionStateCodecPersistsAlongsideJournal() } }
+    @Test fun productionDuplicateDoesNotAdvanceStateAgain() = runTest { runCheck { productionDuplicateDoesNotAdvanceStateAgain() } }
+    @Test fun productionReceiptFailureRollsBackActualState() = runTest { runCheck { productionReceiptFailureRollsBackActualState() } }
+    @Test fun productionStateFailureRollsBackEvaluation() = runTest { runCheck { productionStateFailureRollsBackEvaluation() } }
+    @Test fun productionAuditFailureRestoresPriorState() = runTest { runCheck { productionAuditFailureRestoresPriorState() } }
+    @Test fun productionNullNextStateRetainsExistingState() = runTest { runCheck { productionNullNextStateRetainsExistingState() } }
+    @Test fun productionInvalidStateIsRejectedBeforeWrites() = runTest { runCheck { productionInvalidStateIsRejectedBeforeWrites() } }
+    @Test fun productionWrongStateTypeIsRejectedBeforeWrites() = runTest { runCheck { productionWrongStateTypeIsRejectedBeforeWrites() } }
+    @Test fun productionNonfiniteNativeValueIsRejected() = runTest { runCheck { productionNonfiniteNativeValueIsRejected() } }
+    @Test fun productionModelStateErrorIsRejected() = runTest { runCheck { productionModelStateErrorIsRejected() } }
+    @Test fun productionCancellationAfterStateWriteRollsBack() = runTest { runCheck { productionCancellationAfterStateWriteRollsBack() } }
+    @Test fun productionStateUpdateKeepsDependentRows() = runTest { runCheck { productionStateUpdateKeepsDependentRows() } }
+    @Test fun productionChangedSnapshotDoesNotWriteState() = runTest { runCheck { productionChangedSnapshotDoesNotWriteState() } }
 }

@@ -12,7 +12,9 @@ import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskModelType
 import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskMonitoringConfiguration
 import com.rncoding.testvineshield.core.domain.disease_risk.*
 import junit.framework.TestCase.assertTrue
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collect
 import kotlinx.datetime.LocalDate
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,7 +50,8 @@ class DiseaseRiskPersistenceIntegrationTest {
 
             val persistence = DefaultDiseaseRiskPersistence(
                 diseaseRiskDao = database.diseaseRiskDao(),
-                stateCodec = DiseaseRiskStateCodec()
+                stateCodec = DiseaseRiskStateCodec(),
+                database = database
             )
 
             val modelType =
@@ -165,7 +168,8 @@ class DiseaseRiskPersistenceIntegrationTest {
 
             val persistence = DefaultDiseaseRiskPersistence(
                 diseaseRiskDao = database.diseaseRiskDao(),
-                stateCodec = DiseaseRiskStateCodec()
+                stateCodec = DiseaseRiskStateCodec(),
+                database = database
             )
 
             val model =
@@ -278,7 +282,8 @@ class DiseaseRiskPersistenceIntegrationTest {
 
             val persistence = DefaultDiseaseRiskPersistence(
                 diseaseRiskDao = database.diseaseRiskDao(),
-                stateCodec = DiseaseRiskStateCodec()
+                stateCodec = DiseaseRiskStateCodec(),
+                database = database
             )
 
             database.diseaseRiskDao().upsertModelState(
@@ -507,4 +512,27 @@ class DiseaseRiskPersistenceIntegrationTest {
     }
 
 
+    @Test fun productionSqlSaveNotifiesExistingEvaluationFlow() = runBlocking {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val database=Room.inMemoryDatabaseBuilder<VineshieldDatabase>(context).setDriver(BundledSQLiteDriver()).build()
+        try {
+            val ids=database.insertDiseaseRiskTestData()
+            val dao=database.diseaseRiskDao()
+            val events=Channel<List<com.rncoding.testvineshield.core.data.local.database.entities.DiseaseRiskEvaluationEntity>>(Channel.UNLIMITED)
+            val observer=launch(start=CoroutineStart.UNDISPATCHED) {
+                dao.observeEvaluations(ids.vineyardId,ids.blockId,ids.diseaseId).collect { events.send(it) }
+            }
+            try {
+                assertTrue(withTimeout(5000) { events.receive() }.isEmpty())
+                val result=DiseaseRiskResult(ids.diseaseId,ids.vineyardId,ids.blockId,1_792_000_000_000L,
+                    DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS,"UC_DAVIS_GUBLER_THOMAS_HOURLY_REVISED_V2",
+                    DiseaseRiskEvaluationStatus.CALCULATED,DiseaseRiskLevel.HIGH,DiseaseRiskConfidence.MODERATE,
+                    DiseaseRiskEvent.CONIDIAL_RISK_UPDATED,60.0,emptyList())
+                DefaultDiseaseRiskPersistence(dao,DiseaseRiskStateCodec(),database).saveEvaluation(
+                    DiseaseRiskModelEvaluation(result,PowderyMildewRiskState(initiated=true,currentIndex=60)))
+                val changed=withTimeout(5000) { events.receive() }
+                assertEquals(1,changed.size);assertEquals(60.0,changed.single().nativeRiskValue)
+            } finally { observer.cancelAndJoin();events.close() }
+        } finally { database.close() }
+    }
 }

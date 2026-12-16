@@ -1,9 +1,7 @@
 package com.rncoding.testvineshield.di
 
-import com.rncoding.testvineshield.core.data.remote.OpenMeteoApi
 import com.rncoding.testvineshield.core.presentation.alerts.DiseaseAlertsViewModel
-import com.rncoding.testvineshield.core.domain.usecases.alerts.ObserveOwnedDiseaseAlertsUseCase
-import com.rncoding.testvineshield.core.domain.usecases.alerts.AcknowledgeDiseaseAlertUseCase
+import com.rncoding.testvineshield.core.domain.usecases.alerts.*
 import com.rncoding.testvineshield.core.domain.repository.DiseaseAlertRepository
 import com.rncoding.testvineshield.core.data.repository.DiseaseAlertRepositoryImpl
 import com.rncoding.testvineshield.core.presentation.weather.WeatherViewModel
@@ -122,6 +120,8 @@ import com.rncoding.testvineshield.core.data.disease_risk.VineyardDiseaseRiskEva
 import com.rncoding.testvineshield.core.data.local.database.seed.DiseaseCatalogueSeeder
 import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskWeatherWindowPolicy
 import com.rncoding.testvineshield.core.data.local.mappers.WeatherForecastMapper
+import com.rncoding.testvineshield.core.data.local.mappers.WeatherHistoryMapper
+import com.rncoding.testvineshield.core.data.remote.OpenMeteoApi
 import com.rncoding.testvineshield.core.data.remote.WeatherRemoteDataSourceImpl
 import com.rncoding.testvineshield.core.data.repository.WeatherForecastRepositoryImpl
 import com.rncoding.testvineshield.core.data.repository.WeatherHistoryRepositoryImpl
@@ -160,7 +160,6 @@ import com.rncoding.testvineshield.core.domain.usecases.activity.PrepareSprayExp
 import com.rncoding.testvineshield.core.domain.repository.SprayRepository
 import com.rncoding.testvineshield.core.data.repository.SprayRepositoryImpl
 import com.rncoding.testvineshield.core.data.local.database.daos.SprayDao
-import com.rncoding.testvineshield.core.data.local.mappers.WeatherHistoryMapper
 import com.rncoding.testvineshield.core.domain.validation.SprayValidator
 import com.rncoding.testvineshield.core.domain.usecases.activity.GetSprayRecordUseCase
 import com.rncoding.testvineshield.core.domain.usecases.activity.SaveSprayRecordUseCase
@@ -218,9 +217,7 @@ val commonModule =
          * Datasources
          */
 
-        single {
-            OpenMeteoApi(get())
-        }
+        single { OpenMeteoApi(get()) }
 
         single<WeatherRemoteDataSource> {
             WeatherRemoteDataSourceImpl(get())
@@ -297,7 +294,8 @@ val commonModule =
         single<DiseaseRiskPersistence> {
             DefaultDiseaseRiskPersistence(
                 diseaseRiskDao = get(),
-                stateCodec = get()
+                stateCodec = get(),
+                database = get<VineshieldDatabase>()
             )
         }
 
@@ -722,7 +720,6 @@ val commonModule =
         factory {
             UnlockSessionUseCase(
                 sessionManager = get(),
-
                 userRepository = get(),
                 localAuthenticator = get(),
                 securitySettingsRepository = get()
@@ -1088,19 +1085,12 @@ val commonModule =
         factory { RefreshOwnedWeatherUseCase(get(), get(), get(), get(), get()) }
         factory { com.rncoding.testvineshield.core.domain.usecases.weather.SaveBotrytisMonitoringDraftUseCase(get(), get()) }
         viewModel { (vineyardId: Long) -> WeatherViewModel(vineyardId, get(), get(), get(), get()) }
-        single<DiseaseAlertRepository> {
-            DiseaseAlertRepositoryImpl(
-                get<VineshieldDatabase>().diseaseAlertDao()
-            )
-        }
 
+
+        single<DiseaseAlertRepository> { DiseaseAlertRepositoryImpl(get<VineshieldDatabase>().diseaseAlertDao()) }
         factory { ObserveOwnedDiseaseAlertsUseCase(get(), get()) }
         factory { AcknowledgeDiseaseAlertUseCase(get(), get()) }
-
-        viewModel { (ownerId: Long) ->
-            DiseaseAlertsViewModel(ownerId, get(), get())
-        }
-
+        viewModel { (ownerId: Long) -> DiseaseAlertsViewModel(ownerId, get(), get()) }
         // Owned encrypted save and authenticated staged restore with platform document adapters.
         single<com.rncoding.testvineshield.core.domain.backup.BackupSnapshotRepository> {
             com.rncoding.testvineshield.core.data.backup.BackupSnapshotRepositoryImpl(get())
@@ -1115,4 +1105,4 @@ val commonModule =
         factory { com.rncoding.testvineshield.core.domain.backup.PrepareEncryptedBackupUseCase(get(), get(), get()) }
         viewModel { (ownerId: Long) -> com.rncoding.testvineshield.core.presentation.backup.RestoreViewModel(ownerId, get(), get(), get()) }
         viewModel { (ownerId: Long) -> com.rncoding.testvineshield.core.presentation.backup.BackupViewModel(ownerId, get(), get(), get()) }
-    }
+}

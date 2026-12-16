@@ -15,7 +15,7 @@ internal class RiskAlertJournalChecks(private val driver: SQLiteDriver, private 
     private val db = object : RiskAlertJournalDatabase {
         override suspend fun <T> transaction(block: suspend RiskAlertJournalSql.() -> T): T {
             return driver.open(path).use { connection ->
-                connection.execSQL("PRAGMA foreign_keys=ON");connection.execSQL("PRAGMA busy_timeout=$busyTimeout")
+                connection.execSQL("PRAGMA foreign_keys=ON");connection.execSQL("PRAGMA recursive_triggers=ON");connection.execSQL("PRAGMA busy_timeout=$busyTimeout")
                 connection.execSQL("BEGIN IMMEDIATE")
                 val sql=object : RiskAlertJournalSql {
                     override suspend fun <R> statement(sql: String, block: (SQLiteStatement)->R): R = connection.prepare(sql).use(block)
@@ -35,6 +35,7 @@ internal class RiskAlertJournalChecks(private val driver: SQLiteDriver, private 
                 "CREATE TABLE workspace(workspace_id INTEGER PRIMARY KEY,owner_user_id INTEGER)",
                 "CREATE TABLE disease(disease_id INTEGER PRIMARY KEY,is_predefined INTEGER NOT NULL,workspace_id INTEGER)",
                 "CREATE TABLE disease_risk_evaluation(evaluation_id INTEGER PRIMARY KEY AUTOINCREMENT,vineyard_id INTEGER NOT NULL,block_id INTEGER NOT NULL,disease_id INTEGER NOT NULL,calculated_at INTEGER NOT NULL,model_type TEXT NOT NULL,model_version TEXT NOT NULL,evaluation_status TEXT NOT NULL,risk_level TEXT NOT NULL,confidence TEXT NOT NULL,event TEXT,native_risk_value REAL)",
+                "CREATE TABLE disease_risk_model_state(vineyard_id INTEGER NOT NULL,block_id INTEGER NOT NULL,disease_id INTEGER NOT NULL,model_type TEXT NOT NULL,model_version TEXT NOT NULL,state_type TEXT NOT NULL,state_payload TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(vineyard_id,block_id,disease_id,model_type),FOREIGN KEY(vineyard_id) REFERENCES vineyard(vineyard_id),FOREIGN KEY(block_id) REFERENCES block(block_id),FOREIGN KEY(disease_id) REFERENCES disease(disease_id))",
                 "CREATE TABLE journal_test_state(id INTEGER PRIMARY KEY,payload TEXT NOT NULL)",
                 "CREATE TABLE journal_test_source(id INTEGER PRIMARY KEY,value TEXT NOT NULL)",
                 "INSERT INTO vineyard VALUES(2,1)","INSERT INTO block VALUES(3,2)","INSERT INTO disease VALUES(4,1,NULL)",
@@ -62,15 +63,109 @@ internal class RiskAlertJournalChecks(private val driver: SQLiteDriver, private 
         { sql -> sql.statement("SELECT value FROM journal_test_source WHERE id=1") { check(it.step());it.getText(0)==snapshot } },
         { sql -> val id=write(sql,item);afterWrite(sql);id })
     private suspend fun count(table:String):Long {
-        require(table in setOf("disease_risk_evaluation","risk_alert_stream","risk_alert_receipt","risk_alert_episode","risk_alert_audit","journal_test_state"))
+        require(table in setOf("disease_risk_evaluation","risk_alert_stream","risk_alert_receipt","risk_alert_episode","risk_alert_audit","journal_test_state","disease_risk_model_state"))
         return db.transaction { statement("SELECT count(*) FROM $table") { check(it.step());it.getLong(0) } }
     }
+    private val productionCodec=com.rncoding.testvineshield.core.data.disease_risk.DiseaseRiskStateCodec()
+    private val productionWriter=RiskEvaluationSqlWriter(productionCodec)
+    private fun productionEvidence(hour:Long=24)=evidence(endHour=hour,native=60.0,
+        event=DiseaseRiskEvent.CONIDIAL_RISK_UPDATED,scope=RiskAlertScope(1,2,3,4,
+            DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS,"UC_DAVIS_GUBLER_THOMAS_HOURLY_REVISED_V2","a".repeat(64),"generation-1"))
+    private fun productionState(index:Int=60)=com.rncoding.testvineshield.core.domain.disease_risk.powdery.PowderyMildewRiskState(
+        initiated=true,currentIndex=index,lastEvaluatedDate=kotlinx.datetime.LocalDate(2026,12,15))
+    private suspend fun savedProductionState()=db.transaction {
+        statement("SELECT model_type,model_version,state_type,state_payload,updated_at FROM disease_risk_model_state") {
+            check(it.step())
+            val state=assertIs<com.rncoding.testvineshield.core.data.disease_risk.DiseaseRiskStateCodec.DecodeResult.Success>(
+                productionCodec.decode(DiseaseRiskModelType.valueOf(it.getText(0)),it.getText(2),it.getText(3))).state
+            assertEquals(productionEvidence().scope.modelVersion,it.getText(1));assertTrue(it.getLong(4)>0)
+            check(!it.step());state
+        }
+    }
+    private suspend fun productionCommit(hour:Long=24,index:Int=60,old:StoredRiskAlertSeries?=null):JournalResult {
+        val e=productionEvidence(hour)
+        return store().commit(assess(e),old?.revision,old?.value?.latest?.canonicalKey,1,123,"snapshot-v1",
+            { sql -> sql.statement("SELECT value FROM journal_test_source WHERE id=1") { check(it.step());it.getText(0)=="snapshot-v1" } },
+            { sql -> productionWriter.write(sql,DiseaseRiskModelEvaluation(e.result,productionState(index))) })
+    }
+    suspend fun productionStateCodecPersistsAlongsideJournal() {
+        assertEquals(JournalOutcome.APPLIED,productionCommit().outcome)
+        assertEquals(productionState(),savedProductionState());assertEquals(1L,count("disease_risk_evaluation"))
+        assertEquals(1L,count("risk_alert_receipt"));assertEquals(0L,count("journal_test_state"))
+    }
+    suspend fun productionDuplicateDoesNotAdvanceStateAgain() {
+        productionCommit();assertEquals(JournalOutcome.DUPLICATE,productionCommit(index=80).outcome)
+        assertEquals(productionState(),savedProductionState());assertEquals(1L,count("disease_risk_evaluation"))
+    }
+    suspend fun productionReceiptFailureRollsBackActualState() {
+        db.transaction { execute("CREATE TRIGGER fail_production_receipt BEFORE INSERT ON risk_alert_receipt BEGIN SELECT RAISE(ABORT,'controlled'); END") }
+        assertFails { productionCommit() }
+        assertEquals(0L,count("disease_risk_model_state"));assertEquals(0L,count("disease_risk_evaluation"));assertEquals(0L,count("risk_alert_stream"))
+    }
+    suspend fun productionStateFailureRollsBackEvaluation() {
+        db.transaction { execute("CREATE TRIGGER fail_production_state BEFORE INSERT ON disease_risk_model_state BEGIN SELECT RAISE(ABORT,'controlled'); END") }
+        assertFails { productionCommit() }
+        assertEquals(0L,count("disease_risk_model_state"));assertEquals(0L,count("disease_risk_evaluation"));assertEquals(0L,count("risk_alert_stream"))
+    }
+    suspend fun productionAuditFailureRestoresPriorState() {
+        val old=checkNotNull(productionCommit().stored)
+        db.transaction { execute("CREATE TRIGGER fail_production_audit BEFORE INSERT ON risk_alert_audit BEGIN SELECT RAISE(ABORT,'controlled'); END") }
+        assertFails { productionCommit(25,80,old) }
+        assertEquals(productionState(),savedProductionState());assertEquals(1L,count("disease_risk_evaluation"))
+        assertEquals(old.revision,store().load(productionEvidence().scope,1)?.revision)
+    }
+    suspend fun productionNullNextStateRetainsExistingState() {
+        productionCommit()
+        db.transaction { productionWriter.write(this,DiseaseRiskModelEvaluation(productionEvidence(25).result,null)) }
+        assertEquals(productionState(),savedProductionState());assertEquals(2L,count("disease_risk_evaluation"))
+    }
+    suspend fun productionInvalidStateIsRejectedBeforeWrites() {
+        val invalid=productionState().copy(initiated=false,currentIndex=60)
+        assertFails { db.transaction { productionWriter.write(this,DiseaseRiskModelEvaluation(productionEvidence().result,invalid)) } }
+        assertEquals(0L,count("disease_risk_evaluation"));assertEquals(0L,count("disease_risk_model_state"))
+    }
+    suspend fun productionWrongStateTypeIsRejectedBeforeWrites() {
+        assertFails { db.transaction { productionWriter.write(this,DiseaseRiskModelEvaluation(productionEvidence().result,
+            com.rncoding.testvineshield.core.domain.disease_risk.downy.DownyMildewPrimaryState())) } }
+        assertEquals(0L,count("disease_risk_evaluation"))
+    }
+    suspend fun productionNonfiniteNativeValueIsRejected() {
+        assertFails { db.transaction { productionWriter.write(this,DiseaseRiskModelEvaluation(productionEvidence().result.copy(nativeRiskValue=Double.NaN),null)) } }
+        assertEquals(0L,count("disease_risk_evaluation"))
+    }
+    suspend fun productionModelStateErrorIsRejected() {
+        assertFails { db.transaction { productionWriter.write(this,DiseaseRiskModelEvaluation(productionEvidence().result.copy(evaluationStatus=DiseaseRiskEvaluationStatus.MODEL_STATE_ERROR),null)) } }
+        assertEquals(0L,count("disease_risk_evaluation"))
+    }
+    suspend fun productionCancellationAfterStateWriteRollsBack() {
+        assertFailsWith<CancellationException> { db.transaction {
+            productionWriter.write(this,DiseaseRiskModelEvaluation(productionEvidence().result,productionState()))
+            throw CancellationException("controlled cancellation after actual state write")
+        } }
+        assertEquals(0L,count("disease_risk_evaluation"));assertEquals(0L,count("disease_risk_model_state"))
+    }
+    suspend fun productionStateUpdateKeepsDependentRows() {
+        productionCommit()
+        db.transaction {
+            execute("CREATE TABLE production_state_child(v INTEGER,b INTEGER,d INTEGER,m TEXT,FOREIGN KEY(v,b,d,m) REFERENCES disease_risk_model_state(vineyard_id,block_id,disease_id,model_type) ON DELETE CASCADE)")
+            execute("INSERT INTO production_state_child VALUES(2,3,4,'POWDERY_MILDEW_UC_DAVIS')")
+            productionWriter.write(this,DiseaseRiskModelEvaluation(productionEvidence(25).result,productionState(80)))
+            statement("SELECT count(*) FROM production_state_child") { check(it.step());assertEquals(1L,it.getLong(0)) }
+        }
+        assertEquals(productionState(80),savedProductionState())
+    }
+    suspend fun productionChangedSnapshotDoesNotWriteState() {
+        db.transaction { execute("UPDATE journal_test_source SET value='changed'") }
+        assertEquals(JournalOutcome.STALE_SNAPSHOT,productionCommit().outcome)
+        assertEquals(0L,count("disease_risk_evaluation"));assertEquals(0L,count("disease_risk_model_state"))
+    }
+
     suspend fun portableHistoryPreservesOriginAndRemainsInert() {
         commit()
         val first=db.transaction {
-            val sql=this
+            val journalSql=this
             val pooled=object : androidx.room.PooledConnection {
-                override suspend fun <R> usePrepared(query:String, block:(SQLiteStatement)->R):R = sql.statement(query,block)
+                override suspend fun <R> usePrepared(sql:String, block:(SQLiteStatement)->R):R = journalSql.statement(sql,block)
             }
             com.rncoding.testvineshield.core.data.backup.captureAlertHistory(pooled,1,123,
                 com.rncoding.testvineshield.core.domain.backup.BackupTable("risk_alert_archive",emptyList(),emptyList()),100,32L*1024*1024)
@@ -126,7 +221,7 @@ internal class RiskAlertJournalChecks(private val driver: SQLiteDriver, private 
     suspend fun lateReceiptFailureRollsBackWholeUnit() {
         db.transaction { execute("CREATE TRIGGER fail_receipt BEFORE INSERT ON risk_alert_receipt BEGIN SELECT RAISE(ABORT,'controlled'); END") }
         assertFails { commit() }
-        for(table in listOf("disease_risk_evaluation","risk_alert_stream","risk_alert_receipt","risk_alert_episode","risk_alert_audit","journal_test_state"))
+        for(table in listOf("disease_risk_evaluation","risk_alert_stream","risk_alert_receipt","risk_alert_episode","risk_alert_audit","journal_test_state","disease_risk_model_state"))
             assertEquals(0L,count(table),table)
         db.transaction { execute("DROP TRIGGER fail_receipt") };assertEquals(JournalOutcome.APPLIED,commit().outcome)
     }

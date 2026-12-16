@@ -3,14 +3,16 @@ package com.rncoding.testvineshield.core.data.disease_risk
 import com.rncoding.testvineshield.core.data.local.database.daos.DiseaseRiskDao
 import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskModel
 import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskPersistence
-import com.rncoding.testvineshield.core.data.local.database.entities.DiseaseRiskModelStateEntity
-import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskEvaluationStatus
 import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskModelEvaluation
 
 class DefaultDiseaseRiskPersistence(
     private val diseaseRiskDao: DiseaseRiskDao,
-    private val stateCodec: DiseaseRiskStateCodec
+    private val stateCodec: DiseaseRiskStateCodec,
+    database: androidx.room.RoomDatabase
 ) : DiseaseRiskPersistence  {
+    private val sqlDatabase=com.rncoding.testvineshield.core.data.disease_risk.alerts.RoomRiskAlertJournalDatabase(database)
+    private val writer=com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskEvaluationSqlWriter(stateCodec)
+
 
     override suspend fun loadState(
         vineyardId: Long,
@@ -53,44 +55,7 @@ class DefaultDiseaseRiskPersistence(
         }
     }
 
-    override suspend fun saveEvaluation(
-        evaluation: DiseaseRiskModelEvaluation
-    ) {
-        val result = evaluation.result
-
-        require(
-            result.evaluationStatus !=
-                    DiseaseRiskEvaluationStatus.MODEL_STATE_ERROR
-        ) {
-            "Cannot persist an evaluation with MODEL_STATE_ERROR"
-        }
-
-        val evaluationEntity =
-            DiseaseRiskEvaluationMapper.toEntity(result)
-
-        val stateEntity =
-            evaluation.nextState?.let { state ->
-
-                val encoded = stateCodec.encode(
-                    modelType = result.modelType,
-                    state = state
-                )
-
-                DiseaseRiskModelStateEntity(
-                    vineyardId = result.vineyardId,
-                    blockId = result.blockId,
-                    diseaseId = result.diseaseId,
-                    modelType = result.modelType.name,
-                    modelVersion = result.modelVersion,
-                    stateType = encoded.stateType,
-                    statePayload = encoded.statePayload,
-                    updatedAt = result.calculatedAt
-                )
-            }
-
-        diseaseRiskDao.saveEvaluationAndState(
-            evaluation = evaluationEntity,
-            state = stateEntity
-        )
+    override suspend fun saveEvaluation(evaluation: DiseaseRiskModelEvaluation) {
+        sqlDatabase.transaction { writer.write(this,evaluation) }
     }
 }
