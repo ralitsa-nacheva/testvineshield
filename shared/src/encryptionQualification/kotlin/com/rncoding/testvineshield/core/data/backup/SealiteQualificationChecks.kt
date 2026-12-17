@@ -203,7 +203,8 @@ internal class SealiteQualificationChecks(
             c.execute("PRAGMA foreign_keys=OFF")
             c.execute("BEGIN")
             try {
-                listOf("risk_alert_archive","risk_alert_audit","risk_alert_episode","risk_alert_receipt","risk_alert_stream").forEach { c.execute("DROP TABLE $it") }
+                com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRevocationSchema.names.forEach { c.execute("DROP TRIGGER $it") }
+            listOf("risk_alert_consent_audit","risk_alert_consent","risk_alert_archive","risk_alert_audit","risk_alert_episode","risk_alert_receipt","risk_alert_stream").forEach { c.execute("DROP TABLE $it") }
                 c.execute("CREATE TABLE occurrence_symptom_cross_ref_old(occurrence_id INTEGER NOT NULL,symptom_id INTEGER NOT NULL,observed_at TEXT NOT NULL,severity TEXT NOT NULL,notes TEXT NOT NULL,PRIMARY KEY(occurrence_id,symptom_id),FOREIGN KEY(occurrence_id) REFERENCES disease_occurrence(occurrence_id) ON DELETE CASCADE,FOREIGN KEY(symptom_id) REFERENCES symptom(symptom_id) ON DELETE RESTRICT)")
                 c.execute("INSERT INTO occurrence_symptom_cross_ref_old SELECT * FROM occurrence_symptom_cross_ref")
                 c.execute("DROP TABLE occurrence_symptom_cross_ref")
@@ -230,7 +231,7 @@ internal class SealiteQualificationChecks(
             openAndValidate(reference)
             openAndValidate(candidateName)
             driver().use { d -> d.open(files.path(reference),1).use { expected -> d.open(files.path(candidateName),1).use { candidate ->
-                assertEquals(ContentVerification.Equal,SQLiteMigrationVerifier().compare(expected,candidate,16))
+                assertEquals(ContentVerification.Equal,SQLiteMigrationVerifier().compare(expected,candidate,17))
             } } }
         }
         assertContentEquals(before,files.read(sourceName))

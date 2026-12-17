@@ -1,6 +1,6 @@
 package com.rncoding.testvineshield.core.data.disease_risk.alerts
 
-/** Proposed next-schema hooks. No live registration in this checkpoint. */
+/** Schema17 revocation hooks, installed on fresh creation and ordinary/protected upgrades. */
 internal object RiskAlertConsentRevocationSchema {
     private const val now = "CAST(strftime('%s','now') AS INTEGER)*1000"
     private fun revoke(name: String, on: String, whenChanged: String, where: String, action: String) =

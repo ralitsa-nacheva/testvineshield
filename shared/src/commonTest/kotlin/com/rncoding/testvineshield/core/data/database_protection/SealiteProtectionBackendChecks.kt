@@ -30,7 +30,8 @@ internal class SealiteProtectionBackendChecks(
         } finally { database.close() }
         if(legacy) BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source)).use { c ->
             c.execSQL("PRAGMA foreign_keys=OFF");c.execSQL("BEGIN")
-            listOf("risk_alert_archive","risk_alert_audit","risk_alert_episode","risk_alert_receipt","risk_alert_stream").forEach { c.execSQL("DROP TABLE $it") }
+            com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRevocationSchema.names.forEach { c.execSQL("DROP TRIGGER $it") }
+            listOf("risk_alert_consent_audit","risk_alert_consent","risk_alert_archive","risk_alert_audit","risk_alert_episode","risk_alert_receipt","risk_alert_stream").forEach { c.execSQL("DROP TABLE $it") }
             try {
                 c.execSQL("CREATE TABLE occurrence_symptom_cross_ref_old(occurrence_id INTEGER NOT NULL,symptom_id INTEGER NOT NULL,observed_at TEXT NOT NULL,severity TEXT NOT NULL,notes TEXT NOT NULL,PRIMARY KEY(occurrence_id,symptom_id),FOREIGN KEY(occurrence_id) REFERENCES disease_occurrence(occurrence_id) ON DELETE CASCADE,FOREIGN KEY(symptom_id) REFERENCES symptom(symptom_id) ON DELETE RESTRICT)")
                 c.execSQL("INSERT INTO occurrence_symptom_cross_ref_old SELECT * FROM occurrence_symptom_cross_ref")
@@ -46,7 +47,8 @@ internal class SealiteProtectionBackendChecks(
         seedSource()
         BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source)).use { c ->
             c.execSQL("PRAGMA foreign_keys=OFF");c.execSQL("BEGIN IMMEDIATE")
-            listOf("risk_alert_archive","risk_alert_audit","risk_alert_episode","risk_alert_receipt","risk_alert_stream").forEach { c.execSQL("DROP TABLE $it") }
+            com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRevocationSchema.names.forEach { c.execSQL("DROP TRIGGER $it") }
+            listOf("risk_alert_consent_audit","risk_alert_consent","risk_alert_archive","risk_alert_audit","risk_alert_episode","risk_alert_receipt","risk_alert_stream").forEach { c.execSQL("DROP TABLE $it") }
             c.execSQL("PRAGMA user_version=15")
             c.execSQL("UPDATE room_master_table SET identity_hash='11111111111111111111111111111111'")
             c.execSQL("COMMIT")
@@ -60,7 +62,7 @@ internal class SealiteProtectionBackendChecks(
             k.withBytes { io.github.pasichdev.sealite.SealiteKey.raw(it) }.use { secret ->
                 io.github.pasichdev.sealite.SealiteDriver(secret).use { driver ->
                     driver.open(storage.path(ProtectionDatabaseFile.Candidate),1).use { c ->
-                        c.prepare("PRAGMA user_version").use { assertTrue(it.step());assertEquals(16L,it.getLong(0)) }
+                        c.prepare("PRAGMA user_version").use { assertTrue(it.step());assertEquals(17L,it.getLong(0)) }
                         c.prepare("SELECT pass_hash FROM user ORDER BY user_id").use {
                             assertTrue(it.step());assertEquals("FIRST_HASH",it.getText(0));assertTrue(it.step());assertEquals("SECOND_HASH",it.getText(0));assertFalse(it.step())
                         }

@@ -12,7 +12,6 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.*
 
-
 internal typealias ImportRow = Map<String, BackupValue>
 internal data class ValidatedBackupImport(val source: OwnedBackupSnapshot, val rows: Map<String, List<ImportRow>>, val legacy: Boolean) {
     val preview get() = BackupImportPreview(source.payloadVersion, source.capturedAtMillis,
@@ -43,7 +42,7 @@ internal object BackupImportValidation {
                 val fields = BackupImportFields.tables.getValue(table.name)
                 importCheck(row.keys == fields.keys)
                 for ((column, type) in fields) validateScalar(row.getValue(column), type, column)
-                validateSemantics(table.name, row)
+                validateSemantics(table.name, row, snapshot.payloadVersion)
             }.toMap()
         } }.toMutableMap()
         if (legacy) rows["workspace"] = emptyList()
@@ -97,7 +96,7 @@ internal object BackupImportValidation {
         }
     }
 
-    private fun validateSemantics(table: String, row: ImportRow) {
+    private fun validateSemantics(table: String, row: ImportRow, payloadVersion:Int) {
         fun optional(column: String, validate: (BackupValue) -> Unit) { row[column]?.takeUnless { it == BackupValue.Null }?.let(validate) }
         fun nonnegative(vararg columns: String) { for (column in columns) optional(column) { value ->
             importCheck(when (value) { is BackupValue.Real -> value.value >= 0; is BackupValue.Integer -> value.value >= 0; else -> false })
@@ -109,8 +108,9 @@ internal object BackupImportValidation {
         if (table in setOf("vineyard", "block", "disease", "symptom")) importCheck(row.text("name").isNotBlank())
         when (table) {
             "risk_alert_archive" -> {
-                val origin=com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertHistoryCodec.validate(row.text("journal_payload"))
-                importCheck(origin.ownerId==row.long("source_owner_id") && origin.streamKey==row.text("source_stream_key"))
+                val kinds=if(payloadVersion==4) setOf(com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.JOURNAL) else com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.entries.toSet()
+                val origin=com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryCodec.validate(row.text("journal_payload"),kinds)
+                importCheck(origin.ownerId==row.long("source_owner_id") && origin.key==row.text("source_stream_key"))
                 importCheck(row.long("captured_at")>=0)
             }
             "vineyard" -> { nonnegative("size"); importCheck(row.text("updated_at") >= row.text("created_at")) }

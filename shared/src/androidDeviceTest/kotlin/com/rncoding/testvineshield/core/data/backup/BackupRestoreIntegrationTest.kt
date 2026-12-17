@@ -1,5 +1,8 @@
 package com.rncoding.testvineshield.core.data.backup
 
+import androidx.room.immediateTransaction
+import com.rncoding.testvineshield.core.data.disease_risk.alerts.*
+import com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertConsentScope
 import androidx.room.Room
 import androidx.room.useWriterConnection
 import androidx.room.useReaderConnection
@@ -18,8 +21,10 @@ import com.rncoding.testvineshield.core.domain.error.*
 import com.rncoding.testvineshield.core.domain.time.AppClock
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.channels.Channel
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Test
 import org.junit.Before
@@ -61,6 +66,31 @@ class BackupRestoreIntegrationTest {
     private suspend fun execute(sql: String) { db.useWriterConnection { c -> c.usePrepared(sql) {it.step()} } }
     private suspend fun counts()=BackupTablePolicy.tables.associate { it.name to scalar("SELECT count(*) FROM \"${it.name}\"") }
 
+    @Test fun consentHistoryRestoresAsArchiveWithoutDestinationGrant(): Unit = runBlocking {
+        val source=snapshot.sourceOwnerId
+        db.useWriterConnection { connection -> connection.immediateTransaction {
+            val sql=object:RiskAlertJournalSql {
+                override suspend fun <T> statement(sql:String,block:(androidx.sqlite.SQLiteStatement)->T):T = usePrepared(sql,block)
+            }
+            val scope=usePrepared("SELECT vineyard_id,block_id,disease_id,model_type,monitoring_start_date FROM disease_risk_monitoring_configuration LIMIT 1") {
+                check(it.step());RiskAlertConsentScope(source,it.getLong(0),it.getLong(1),it.getLong(2),DiseaseRiskModelType.valueOf(it.getText(3)),"consent-test-model",LocalDate.parse(it.getText(4)))
+            }
+            // Low-level transaction fixture only; production UI must use the session permit guard.
+            assertEquals(ConsentWriteOutcome.APPLIED,RiskAlertConsentStore().decide(sql,scope,source,0,true,99).outcome)
+        } }
+        snapshot=assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(source,100)).data
+        assertEquals(5,snapshot.payloadVersion);assertEquals(17,snapshot.sourceRoomVersion)
+        val archive=snapshot.tables.single {it.name=="risk_alert_archive"}
+        val body=(archive.rows.single { (it[7] as BackupValue.Text).value.contains("CONSENT_HISTORY") }[7] as BackupValue.Text).value
+        assertIs<Result.Success<BackupImportOutcome>>(engine.commit(stage()))
+        assertEquals(0L,scalar("SELECT count(*) FROM risk_alert_consent WHERE owner_id=$owner"))
+        assertEquals(0L,scalar("SELECT count(*) FROM risk_alert_consent_audit WHERE owner_id=$owner"))
+        assertEquals(1L,scalar("SELECT count(*) FROM risk_alert_consent WHERE owner_id=$source AND enabled=1"))
+        val destination=assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(owner,101)).data
+        val restored=destination.tables.single {it.name=="risk_alert_archive"}.rows.map {(it[7] as BackupValue.Text).value}
+        assertTrue(body in restored)
+        assertEquals(source,RiskConsentHistoryCodec.validate(body).ownerId)
+    }
     @Test fun allTablesImportWithRemappedIdsAndDestinationOwnership(): Unit = runBlocking {
         val before=counts(); val staged=stage()
         assertEquals(before,counts(),"Preview must not write")

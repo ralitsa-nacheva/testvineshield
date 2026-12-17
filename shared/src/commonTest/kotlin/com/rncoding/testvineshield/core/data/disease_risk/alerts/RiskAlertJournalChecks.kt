@@ -36,12 +36,14 @@ internal class RiskAlertJournalChecks(private val driver: SQLiteDriver, private 
                 "CREATE TABLE disease(disease_id INTEGER PRIMARY KEY,is_predefined INTEGER NOT NULL,workspace_id INTEGER)",
                 "CREATE TABLE disease_risk_evaluation(evaluation_id INTEGER PRIMARY KEY AUTOINCREMENT,vineyard_id INTEGER NOT NULL,block_id INTEGER NOT NULL,disease_id INTEGER NOT NULL,calculated_at INTEGER NOT NULL,model_type TEXT NOT NULL,model_version TEXT NOT NULL,evaluation_status TEXT NOT NULL,risk_level TEXT NOT NULL,confidence TEXT NOT NULL,event TEXT,native_risk_value REAL)",
                 "CREATE TABLE disease_risk_model_state(vineyard_id INTEGER NOT NULL,block_id INTEGER NOT NULL,disease_id INTEGER NOT NULL,model_type TEXT NOT NULL,model_version TEXT NOT NULL,state_type TEXT NOT NULL,state_payload TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(vineyard_id,block_id,disease_id,model_type),FOREIGN KEY(vineyard_id) REFERENCES vineyard(vineyard_id),FOREIGN KEY(block_id) REFERENCES block(block_id),FOREIGN KEY(disease_id) REFERENCES disease(disease_id))",
+                "CREATE TABLE user(user_id INTEGER PRIMARY KEY)",
+                "CREATE TABLE disease_risk_monitoring_configuration(vineyard_id INTEGER,block_id INTEGER,disease_id INTEGER,model_type TEXT,PRIMARY KEY(vineyard_id,block_id,disease_id,model_type))",
                 "CREATE TABLE journal_test_state(id INTEGER PRIMARY KEY,payload TEXT NOT NULL)",
                 "CREATE TABLE journal_test_source(id INTEGER PRIMARY KEY,value TEXT NOT NULL)",
                 "INSERT INTO vineyard VALUES(2,1)","INSERT INTO block VALUES(3,2)","INSERT INTO disease VALUES(4,1,NULL)",
                 "INSERT INTO journal_test_source VALUES(1,'snapshot-v1')"
             ).forEach { execute(it) }
-            RiskAlertJournalSchema.statements.forEach { execute(it) }
+            (RiskAlertJournalSchema.statements+RiskAlertConsentSchema.statements).forEach { execute(it) }
         }
     }
     private suspend fun write(sql: RiskAlertJournalSql, item: RiskAlertEvidence): Long {

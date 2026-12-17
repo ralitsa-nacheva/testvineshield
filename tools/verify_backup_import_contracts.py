@@ -35,7 +35,7 @@ def source_fields():
    for prop in re.finditer(r'val\s+(\w+)\s*:\s*(\w+\??)',body):
     col=re.findall(r'@ColumnInfo\(name\s*=\s*"([^"]+)"',body[last:prop.start()])
     fields[col[-1] if col else prop[1]]=prop[2];last=prop.end()
-   if name not in ('user','security_settings','risk_alert_stream','risk_alert_receipt','risk_alert_episode','risk_alert_audit'):result[name]=fields
+   if name not in ('user','security_settings','risk_alert_stream','risk_alert_receipt','risk_alert_episode','risk_alert_audit', 'risk_alert_consent', 'risk_alert_consent_audit'):result[name]=fields
  return result
 def ordered():
  done=set();left=SPECS.copy();result=[]
@@ -104,12 +104,12 @@ class Checks(unittest.TestCase):
   sql=re.search(r'usePrepared\("(DELETE FROM weather_source WHERE vineyard_id=\?1)"\)',ENGINE)[1]
   d.execute(sql,{'1':2});self.assertEqual([(1,'old')],d.execute('SELECT * FROM weather_source').fetchall());d.close()
  def test_legacy_policies_remain_frozen(self):
-  expected={'LegacyBackupTablePolicyV3.kt': 'c9c86a676e889603106b21dc0f4cd0d3f207e78ca6d122e69462afefa2bf511d', 'LegacyBackupTablePolicyV1.kt': 'aeb826e132fa7d2a757bbabd0a971d714459de41aea409324e5f6723f1dac81c', 'LegacyBackupTablePolicyV2.kt': 'e533b1c87b8ba1862350a793d326586efc852c3ab4022c732901e3452c00a7c8'}
+  expected={'LegacyBackupTablePolicyV4.kt': 'e9381765d6b9ba56d5898c065fb5396e7ae6efdd623aa5a44dea6a5511ca3a4a', 'LegacyBackupTablePolicyV3.kt': 'c9c86a676e889603106b21dc0f4cd0d3f207e78ca6d122e69462afefa2bf511d', 'LegacyBackupTablePolicyV1.kt': 'aeb826e132fa7d2a757bbabd0a971d714459de41aea409324e5f6723f1dac81c', 'LegacyBackupTablePolicyV2.kt': 'e533b1c87b8ba1862350a793d326586efc852c3ab4022c732901e3452c00a7c8'}
   for name,digest in expected.items():self.assertEqual(digest,hashlib.sha256((CORE/'data/backup'/name).read_text(encoding='utf-8').encode('utf-8')).hexdigest())
  def test_writer_bound_once_and_no_schema_or_credential_import(self):
   di=(CORE.parent/'di/CommonModule.kt').read_text(encoding='utf-8')
   self.assertEqual(1,di.count('single<com.rncoding.testvineshield.core.domain.backup.BackupRestoreEngine>'))
   self.assertNotIn('"user"',FIELDS);self.assertNotIn('"security_settings"',FIELDS)
   self.assertNotRegex(ENGINE,r'(INSERT|UPDATE|DELETE).*\b(pass_hash|pass_salt|security_settings)\b')
-  self.assertIn('version = 16)',(CORE/'data/local/database/VineshieldDatabase.kt').read_text(encoding='utf-8'))
+  self.assertIn('version = 17)',(CORE/'data/local/database/VineshieldDatabase.kt').read_text(encoding='utf-8'))
 if __name__=='__main__':unittest.main(verbosity=2)

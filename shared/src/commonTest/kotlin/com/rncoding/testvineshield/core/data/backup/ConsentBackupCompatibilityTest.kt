@@ -1,0 +1,39 @@
+package com.rncoding.testvineshield.core.data.backup
+
+import com.rncoding.testvineshield.core.domain.backup.*
+import com.rncoding.testvineshield.core.data.disease_risk.alerts.*
+import kotlin.test.*
+
+class ConsentBackupCompatibilityTest {
+    private fun body(at:String="100"):String {
+        val row=listOf("887","20","30","40","DOWNY_MILDEW_SECONDARY","1","1","2026-12-01","model-v1","risk-alert-consent-v1","991",at,"USER_DECISION")
+        return RiskConsentHistoryCodec.encode(row,listOf(row))
+    }
+    private fun snapshot(payload:Int=5,room:Int=17,bodies:List<String> = listOf(body())):OwnedBackupSnapshot {
+        fun i(n:Long)=BackupValue.Integer(n)
+        val data=mapOf(
+            "workspace" to listOf(mapOf("workspace_id" to i(7),"owner_user_id" to i(1))),
+            "vineyard" to listOf(mapOf("vineyard_id" to i(2),"user_id" to i(1))),
+            "block" to listOf(mapOf("block_id" to i(3),"vineyard_id" to i(2))),
+            "disease" to listOf(mapOf("disease_id" to i(4),"is_predefined" to i(1)))
+        )
+        val tables=BackupTablePolicy.tables.map {spec ->
+            val rows=if(spec.name=="risk_alert_archive") bodies.mapIndexed {index,body ->
+                // Destination aliases deliberately differ from every origin ID, including actor.
+                listOf(i(index.toLong()+1),i(2),i(3),i(4),i(887),BackupValue.Text(RiskConsentHistoryCodec.validate(body).key),i(123),BackupValue.Text(body))
+            } else data[spec.name].orEmpty().map {values ->spec.columns.map {values[it] ?: BackupValue.Null}}
+            BackupTable(spec.name,spec.columns,rows)
+        }
+        return OwnedBackupSnapshot(payloadVersion=payload,sourceRoomVersion=room,sourceOwnerId=1,capturedAtMillis=123,tables=tables)
+    }
+    @Test fun v5PreservesForeignOriginActorAndLocalAliases() {BackupSnapshotValidation.validate(snapshot());assertTrue(body().contains("991"))}
+    @Test fun v5RoundTripsCanonicalHistory() {val s=snapshot();assertEquals(s,BackupPayloadCodec.decode(BackupPayloadCodec.encode(s)))}
+    @Test fun v4RejectsConsentHistory() {assertFails {BackupSnapshotValidation.validate(snapshot(4,16))}}
+    @Test fun v4WithoutNewHistoryStillRoundTrips() {val s=snapshot(4,16,emptyList());assertEquals(s,BackupPayloadCodec.decode(BackupPayloadCodec.encode(s)))}
+    @Test fun v5CannotClaimRoom16() {assertFails {BackupSnapshotValidation.validate(snapshot(5,16))}}
+    @Test fun v4CannotClaimRoom17() {assertFails {BackupSnapshotValidation.validate(snapshot(4,17,emptyList()))}}
+    @Test fun conflictingBodiesForSameOriginKeyFail() {assertFails {BackupSnapshotValidation.validate(snapshot(bodies=listOf(body(),body("101"))))}}
+    @Test fun identicalRepeatedHistoryIsPreserved() {BackupSnapshotValidation.validate(snapshot(bodies=listOf(body(),body())))}
+    @Test fun liveConsentTablesNeverAppearInPortablePolicy() {assertTrue(setOf("risk_alert_consent","risk_alert_consent_audit").all {it in BackupTablePolicy.excluded && BackupTablePolicy.tables.none {s ->s.name==it}})}
+    @Test fun reviewedV4GraphIsFrozenAndCurrentGraphIsCompatible() {assertEquals(16,LegacyBackupTablePolicyV4.ROOM_VERSION);assertEquals(17,BackupTablePolicy.ROOM_VERSION);assertEquals(LegacyBackupTablePolicyV4.tables,BackupTablePolicy.tables)}
+}

@@ -1,0 +1,41 @@
+"""Schema17 declaration/SQL parity plus live-binding checks. Not generated Room/device execution."""
+from pathlib import Path
+import re, sqlite3, unittest
+ROOT=Path(__file__).resolve().parents[1]
+CORE=ROOT/'shared/src/commonMain/kotlin/com/rncoding/testvineshield/core'
+def text(path):return (CORE/path).read_text(encoding='utf-8')
+class Contracts(unittest.TestCase):
+ def test_room_declarations_match_actual_consent_sql(self):
+  source=text('data/disease_risk/alerts/RiskAlertConsentSchema.kt')
+  ddl=re.findall(r'"""(CREATE TABLE.*?)"""|"(CREATE INDEX[^"\n]+)"',source,re.S)
+  with sqlite3.connect(':memory:') as db:
+   for pair in ddl:db.execute(next(x for x in pair if x))
+   for table,entity in [('risk_alert_consent','RiskAlertConsentEntity'),('risk_alert_consent_audit','RiskAlertConsentAuditEntity')]:
+    declaration=text('data/local/database/entities/'+entity+'.kt')
+    fields=re.findall(r'@ColumnInfo\(name="([^"]+)"\) val \w+: (Long\??|String)',declaration)
+    actual=db.execute('PRAGMA table_info('+table+')').fetchall()
+    self.assertEqual([(n,'TEXT' if t=='String' else 'INTEGER',0 if '?' in t else 1) for n,t in fields],[(r[1],r[2],r[3]) for r in actual])
+    pk=re.search(r'primaryKeys=\[(.*?)\]',declaration)[1]
+    self.assertEqual(re.findall(r'"([^"]+)"',pk),[r[1] for r in sorted(actual,key=lambda r:r[5]) if r[5]])
+    self.assertTrue(db.execute('PRAGMA foreign_key_list('+table+')').fetchall())
+   self.assertEqual(['vineyard_id','block_id','disease_id','model_type'],[r[2] for r in db.execute('PRAGMA index_info(index_risk_alert_consent_scope)')])
+ def test_room_and_protected_paths_target_same_schema(self):
+  self.assertIn('version = 17)',text('data/local/database/VineshieldDatabase.kt'))
+  builder=text('data/local/database/buildVineshieldDatabase.kt')
+  self.assertIn('MIGRATION_15_16, MIGRATION_16_17)',builder)
+  self.assertIn('.addCallback(RISK_CONSENT_CALLBACK)',builder)
+  backend=text('data/database_protection/SealiteProtectionBackend.kt')
+  self.assertIn('SQLiteConsentSchemaUpgrade().upgrade(c,target)',backend)
+  self.assertNotIn('SQLiteAlertJournalUpgrade().upgrade',backend)
+  self.assertIn('expected,candidate,17',backend)
+ def test_portable_consent_is_history_only(self):
+  policy=text('data/backup/BackupTablePolicy.kt')
+  excluded=re.search(r'val excluded = setOf\((.*?)\)',policy)[1]
+  self.assertTrue(all('"'+n+'"' in excluded for n in ['risk_alert_consent','risk_alert_consent_audit']))
+  self.assertNotIn('"risk_alert_consent"',text('data/backup/BackupImportFields.kt'))
+  self.assertIn('payloadVersion = 5',text('data/backup/BackupSnapshotRepositoryImpl.kt'))
+  self.assertIn('captureRiskConsentHistory(',text('data/backup/BackupAlertHistoryCapture.kt'))
+  self.assertIn('snapshot.payloadVersion == 4 && snapshot.sourceRoomVersion == 16 -> LegacyBackupTablePolicyV4.tables',text('data/backup/BackupSnapshotValidation.kt'))
+  self.assertIn('snapshot.payloadVersion == 5 && snapshot.sourceRoomVersion == 17 -> BackupTablePolicy.tables',text('data/backup/BackupSnapshotValidation.kt'))
+  self.assertIn('InertRiskHistoryCodec.validate',text('data/backup/BackupImportValidation.kt'))
+if __name__=='__main__':unittest.main(verbosity=2)

@@ -63,13 +63,16 @@ import com.rncoding.testvineshield.core.data.local.database.entities.RiskAlertEp
 import com.rncoding.testvineshield.core.data.local.database.entities.RiskAlertAuditEntity
 import com.rncoding.testvineshield.core.data.local.database.entities.RiskAlertArchiveEntity
 
-@Database(entities = [RiskAlertStreamEntity::class, RiskAlertReceiptEntity::class, RiskAlertEpisodeEntity::class, RiskAlertAuditEntity::class, RiskAlertArchiveEntity::class, WorkspaceEntity::class, BlockStageObservationEntity::class, ActivityEntity::class, BlockEntity::class, DiseaseAlertEntity::class,
+import com.rncoding.testvineshield.core.data.local.database.entities.RiskAlertConsentEntity
+import com.rncoding.testvineshield.core.data.local.database.entities.RiskAlertConsentAuditEntity
+
+@Database(entities = [RiskAlertConsentEntity::class, RiskAlertConsentAuditEntity::class, RiskAlertStreamEntity::class, RiskAlertReceiptEntity::class, RiskAlertEpisodeEntity::class, RiskAlertAuditEntity::class, RiskAlertArchiveEntity::class, WorkspaceEntity::class, BlockStageObservationEntity::class, ActivityEntity::class, BlockEntity::class, DiseaseAlertEntity::class,
     DiseaseEntity::class, DiseaseOccurrenceEntity::class, DiseaseRiskMonitoringConfigurationEntity::class,
     DiseaseRiskEvaluationEntity::class, DiseaseRiskModelStateEntity::class, DiseaseSymptomCrossRef::class,
     HarvestEntity::class, ObservedSymptomEntity::class, OccurrenceActivityCrossRef::class,
     OccurrenceSymptomCrossRef::class, SecuritySettingsEntity::class, SymptomEntity::class, UserEntity::class,
     VineyardEntity::class, WeatherCalculationEntity::class, WeatherHistoryEntity::class, WeatherForecastEntity::class, SprayApplicationEntity::class, SprayProductEntity::class, WeatherSourceEntity::class, WeatherHistorySourceEntity::class, WeatherCacheStatusEntity::class, WeatherHistoryArchiveEntity::class],
-    version = 16)
+    version = 17)
 @TypeConverters(LocalDateRoomConverters::class, DomainEnumRoomConverters::class, MeasurementUnitRoomConverters::class)
 @ConstructedBy(VineshieldConstructor::class)
 

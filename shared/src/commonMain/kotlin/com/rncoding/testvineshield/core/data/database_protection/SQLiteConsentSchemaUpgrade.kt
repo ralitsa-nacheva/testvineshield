@@ -1,5 +1,7 @@
 package com.rncoding.testvineshield.core.data.database_protection
 
+import com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertJournalSchema
+import com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertHistoryArchiveSchema
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRevocationSchema
@@ -47,15 +49,15 @@ internal class SQLiteConsentSchemaUpgrade {
                 connection.execSQL("ROLLBACK"); transaction = false
                 return ConsentSchemaUpgradeOutcome.AlreadyCurrent
             }
-            check(observed.version == 16L) { "Only reviewed schema16 can be upgraded." }
+            check(observed.version in 15L..16L) { "Only reviewed schema15/16 can be upgraded." }
             // Old Room identity is not authentication. Exact structural projection is mandatory.
             // The final identity must be the actual generated17 identity, never an invented hash.
             check(validIdentity(observed.identity)) { "Invalid source identity." }
-            check(observed.tables == canonical.tables.filterKeys { it !in ADDED_TABLES } &&
+            check(observed.tables == canonical.tables.filterKeys { it !in ADDED_TABLES && (observed.version!=15L || it !in JOURNAL_TABLES) } &&
                 observed.triggers == canonical.triggers.filterNot { it.firstOrNull() in RiskAlertConsentRevocationSchema.names } && observed.views == canonical.views) {
                 "Source schema differs from the reviewed additive projection."
             }
-            for (sql in RiskAlertConsentSchema.statements + RiskAlertConsentRevocationSchema.statements) {
+            for (sql in (if(observed.version==15L) RiskAlertJournalSchema.statements+RiskAlertHistoryArchiveSchema.statements else emptyList()) + RiskAlertConsentSchema.statements + RiskAlertConsentRevocationSchema.statements) {
                 currentCoroutineContext().ensureActive()
                 connection.execSQL(sql)
             }
@@ -92,6 +94,7 @@ internal class SQLiteConsentSchemaUpgrade {
     }
 
     private companion object {
+        val JOURNAL_TABLES=setOf("risk_alert_stream","risk_alert_receipt","risk_alert_episode","risk_alert_audit","risk_alert_archive")
         val ADDED_TABLES = setOf("risk_alert_consent", "risk_alert_consent_audit")
     }
 }

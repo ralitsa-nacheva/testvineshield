@@ -39,4 +39,5 @@ class SQLiteConsentSchemaUpgradeTest {
     @Test fun attachedDatabaseRejected() = runTest { runCheck { attachedDatabaseRejected() } }
     @Test fun committedButUnreportedReopenDoesNotRepeatMigration() = runTest { runCheck { committedButUnreportedReopenDoesNotRepeatMigration() } }
     @Test fun rollbackFailureDoesNotReplaceOriginalFailure() = runTest { runCheck { rollbackFailureDoesNotReplaceOriginalFailure() } }
+    @Test fun fifteenUpgradesDirectlyToGeneratedTarget() = runTest { runCheck { fifteenUpgradesDirectlyToGeneratedTarget() } }
 }

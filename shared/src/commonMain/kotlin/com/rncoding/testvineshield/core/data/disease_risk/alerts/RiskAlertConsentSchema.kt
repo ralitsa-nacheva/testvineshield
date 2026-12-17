@@ -1,6 +1,6 @@
 package com.rncoding.testvineshield.core.data.disease_risk.alerts
 
-/** Proposed next-schema DDL; not registered with live Room/protected upgrades in this slice. */
+/** Schema17 DDL shared by fresh Room creation and ordinary/protected upgrades. */
 internal object RiskAlertConsentSchema {
     val statements = listOf(
         """CREATE TABLE risk_alert_consent (

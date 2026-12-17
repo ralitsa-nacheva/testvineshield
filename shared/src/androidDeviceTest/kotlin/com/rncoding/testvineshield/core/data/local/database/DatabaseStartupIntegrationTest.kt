@@ -51,14 +51,22 @@ class DatabaseStartupIntegrationTest {
         BundledSQLiteDriver().open(file.absolutePath).use { connection ->
             connection.execSQL("CREATE TABLE sentinel(value TEXT NOT NULL)")
             connection.execSQL("INSERT INTO sentinel VALUES('preserved')")
-            connection.execSQL("PRAGMA user_version=15")
+            // A future version has no supported migration path;15 is a supported historical schema.
+            connection.execSQL("PRAGMA user_version=18")
         }
         val provider=createVineshieldDatabaseProvider(factory)
         assertFailsWith<IllegalStateException> { provider.initialize() }
         assertFailsWith<IllegalStateException> { provider.requireReady() }
         BundledSQLiteDriver().open(file.absolutePath,1).use { connection ->
+            connection.prepare("PRAGMA user_version").use { statement ->
+                assertTrue(statement.step());assertEquals(18L,statement.getLong(0))
+            }
+            connection.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name<>'android_metadata'").use { statement ->
+                val tables=buildSet { while(statement.step()) add(statement.getText(0)) }
+                assertEquals(setOf("sentinel"),tables)
+            }
             connection.prepare("SELECT value FROM sentinel").use { statement ->
-                assertTrue(statement.step());assertEquals("preserved",statement.getText(0))
+                assertTrue(statement.step());assertEquals("preserved",statement.getText(0));assertFalse(statement.step())
             }
         }
     }

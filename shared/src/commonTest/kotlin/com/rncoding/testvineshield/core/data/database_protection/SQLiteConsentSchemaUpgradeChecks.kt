@@ -50,6 +50,25 @@ internal class SQLiteConsentSchemaUpgradeChecks(private val driver: SQLiteDriver
             sourceSchemaSnapshot(c)
         } finally { c.execSQL("ROLLBACK") }
     }
+    suspend fun fifteenUpgradesDirectlyToGeneratedTarget() {
+        val target=canonical()
+        open().use { c ->
+            c.execSQL("DELETE FROM risk_alert_archive")
+            listOf("risk_alert_archive","risk_alert_audit","risk_alert_episode","risk_alert_receipt","risk_alert_stream").forEach { c.execSQL("DROP TABLE $it") }
+            c.execSQL("PRAGMA user_version=15")
+        }
+        val before=snapshot()
+        for(boundary in RiskAlertJournalSchema.statements+RiskAlertHistoryArchiveSchema.statements) {
+            open().use { c ->
+                val wrapped=intercept(c,{it==boundary},true) { error("injected journal DDL failure") }
+                assertFailsWith<IllegalStateException> { SQLiteConsentSchemaUpgrade().upgrade(wrapped,target) }
+            }
+            assertEquals(before,snapshot())
+        }
+        assertEquals(ConsentSchemaUpgradeOutcome.Upgraded,upgrade(target))
+        assertEquals(target,snapshot())
+        assertEquals(ConsentSchemaUpgradeOutcome.AlreadyCurrent,upgrade(target))
+    }
     private fun oldRows(): List<List<String?>> = open().use { c ->
         buildList {
             for ((table, columns) in listOf("user" to listOf("user_id","credential","label","optional"),

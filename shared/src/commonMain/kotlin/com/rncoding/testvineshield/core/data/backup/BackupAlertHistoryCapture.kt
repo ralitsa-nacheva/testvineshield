@@ -1,6 +1,8 @@
 package com.rncoding.testvineshield.core.data.backup
 
 import androidx.room.PooledConnection
+import com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertJournalSql
+import com.rncoding.testvineshield.core.data.disease_risk.alerts.captureRiskConsentHistory
 import com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertHistoryCodec
 import com.rncoding.testvineshield.core.domain.backup.*
 import kotlinx.coroutines.currentCoroutineContext
@@ -48,5 +50,17 @@ internal suspend fun captureAlertHistory(connection: PooledConnection, ownerId: 
         listOf(BackupValue.Integer(id),BackupValue.Integer(checkNotNull(stream[2]).toLong()),BackupValue.Integer(checkNotNull(stream[3]).toLong()),
             BackupValue.Integer(checkNotNull(stream[4]).toLong()),BackupValue.Integer(ownerId),BackupValue.Text(key),BackupValue.Integer(capturedAt),BackupValue.Text(body))
     }
-    return existing.copy(rows=existing.rows+added)
+    val consent=captureRiskConsentHistory(object:RiskAlertJournalSql {
+        override suspend fun <T> statement(sql:String,block:(androidx.sqlite.SQLiteStatement)->T):T = connection.usePrepared(sql,block)
+    },ownerId,minOf(100_000,remainingRows-added.size),remainingBytes-encodedBytes)
+    val consentRows=consent.map { capsule ->
+        val origin=capsule.origin
+        check(id<Long.MAX_VALUE);id++
+        encodedBytes+=capsule.body.encodeToByteArray(throwOnInvalidSequence=true).size+origin.key.encodeToByteArray(throwOnInvalidSequence=true).size
+        check(encodedBytes<=remainingBytes)
+        listOf(BackupValue.Integer(id),BackupValue.Integer(origin.vineyardId),BackupValue.Integer(origin.blockId),
+            BackupValue.Integer(origin.diseaseId),BackupValue.Integer(origin.ownerId),BackupValue.Text(origin.key),
+            BackupValue.Integer(capturedAt),BackupValue.Text(capsule.body))
+    }
+    return existing.copy(rows=existing.rows+added+consentRows)
 }

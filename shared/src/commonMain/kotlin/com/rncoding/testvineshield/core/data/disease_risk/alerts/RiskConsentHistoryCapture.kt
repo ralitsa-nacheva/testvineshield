@@ -5,7 +5,7 @@ import kotlinx.coroutines.ensureActive
 
 internal data class InertConsentHistoryCapsule(val origin:RiskConsentHistoryOrigin,val body:String)
 
-/** Caller supplies the same confined reader transaction as its portable graph. Not live-bound yet. */
+/** Caller supplies the same confined reader transaction as its portable graph. Used by the portable backup reader; never recreates live consent. */
 internal suspend fun captureRiskConsentHistory(sql:RiskAlertJournalSql,ownerId:Long,maxCapsules:Int,maxTotalBytes:Long):List<InertConsentHistoryCapsule> {
     require(ownerId>0 && maxCapsules in 0..100_000 && maxTotalBytes>=0)
     val context=currentCoroutineContext();context.ensureActive()
