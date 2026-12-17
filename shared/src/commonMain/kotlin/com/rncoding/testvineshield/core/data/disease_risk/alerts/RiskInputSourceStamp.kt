@@ -6,7 +6,7 @@ import kotlinx.coroutines.ensureActive
 
 /** Complete typed equality stamp, not a cryptographic digest or authorization token. No source SQL. */
 internal class RiskInputSourceStamp(private val sql:RiskAlertJournalSql) {
-    private val out=StringBuilder("risk-input-source-v1;")
+    private val out=StringBuilder("risk-input-source-v2;")
     private var bytes=0L
     private var rows=0
     private fun append(value:String) { bytes+=value.encodeToByteArray(throwOnInvalidSequence=true).size;check(bytes<=4L*1024*1024) { "Risk source capture is too large." };out.append(value) }
@@ -47,6 +47,22 @@ internal class RiskInputSourceStamp(private val sql:RiskAlertJournalSql) {
         val scoped=arrayOf<Any?>(vineyard,block,disease,type.name)
         read("configuration","disease_risk_monitoring_configuration",listOf("monitoring_start_date","enabled"),
             "vineyard_id=?1 AND block_id=?2 AND disease_id=?3 AND model_type=?4","model_type",scoped)
+        val consentArgs=arrayOf<Any?>(vineyard,block,disease,type.name,owner)
+        val consentWhere="vineyard_id=?1 AND block_id=?2 AND disease_id=?3 AND model_type=?4 AND owner_id=?5"
+        val consentColumns=listOf("owner_id","vineyard_id","block_id","disease_id","model_type","revision","enabled",
+            "monitoring_start_date","model_version","policy_version","updated_by","updated_at","last_action")
+        val auditColumns=consentColumns.map {when(it) {"updated_by"->"actor_id";"updated_at"->"acted_at";"last_action"->"action";else->it}}
+        // Missing decision is a distinct, valid OFF source state. Never synthesize a grant here.
+        read("consent","risk_alert_consent",consentColumns,consentWhere,"revision",consentArgs)
+        read("consent-audit-head","risk_alert_consent_audit",auditColumns,
+            "$consentWhere AND revision=(SELECT revision FROM risk_alert_consent WHERE $consentWhere)","revision",consentArgs)
+        // Check a coherent current decision/audit pair AFTER the bounded typed reads above.
+        val same=consentColumns.zip(auditColumns).joinToString(" AND ") {(decision,audit)->"c.$decision COLLATE BINARY IS a.$audit"}
+        sql.statement("""SELECT 1 FROM risk_alert_consent c WHERE c.vineyard_id=?1 AND c.block_id=?2 AND c.disease_id=?3
+            AND c.model_type=?4 AND c.owner_id=?5 AND NOT EXISTS
+            (SELECT 1 FROM risk_alert_consent_audit a WHERE $same) LIMIT 1""") {
+            it.bindJournal(consentArgs);check(!it.step()) { "Risk consent audit head is inconsistent." }
+        }
         read("state","disease_risk_model_state",listOf("model_version","state_type","state_payload","updated_at"),
             "vineyard_id=?1 AND block_id=?2 AND disease_id=?3 AND model_type=?4","model_type",scoped)
         read("stage","block_stage_observation",listOf("observed_on","stage"),"block_id=?1","observed_on",arrayOf(block))

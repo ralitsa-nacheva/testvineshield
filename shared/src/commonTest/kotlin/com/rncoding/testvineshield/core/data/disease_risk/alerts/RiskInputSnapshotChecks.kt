@@ -65,6 +65,9 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
             val pk=spec.primaryKey.joinToString(",") { "\"$it\"" }
             c.execSQL("CREATE TABLE \"${spec.name}\" ($cols,PRIMARY KEY($pk))")
         }
+        c.execSQL("CREATE TABLE user(user_id INTEGER PRIMARY KEY)")
+        c.execSQL("INSERT INTO user VALUES(1),(9)")
+        (RiskAlertConsentSchema.statements+RiskAlertConsentRevocationSchema.statements).forEach(c::execSQL)
         c.execSQL("INSERT INTO vineyard(vineyard_id,user_id,latitude,longitude,time_zone) VALUES(2,1,42,23,'UTC'),(20,9,40,22,'UTC')")
         c.execSQL("INSERT INTO block(block_id,vineyard_id) VALUES(3,2)")
         c.execSQL("INSERT INTO disease(disease_id,is_predefined,code) VALUES(4,1,'GRAPE_DOWNY_MILDEW')")
@@ -227,4 +230,27 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     suspend fun foregroundCarriesPermitThroughWeatherAndRisk()=foregroundExecution(false)
     suspend fun foregroundLogoutDuringRefreshCannotAdoptNewSession()=foregroundExecution(true)
 
+
+    private suspend fun consent(enabled:Boolean,revision:Long=0,owner:Long=1) = tx.write {sql ->
+        val scope=com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertConsentScope(
+            owner,if(owner==1L)2 else 20,if(owner==1L)3 else 30,4,type,version,kotlinx.datetime.LocalDate(1970,1,1))
+        RiskAlertConsentStore().decide(sql,scope,owner,revision,enabled,100)
+    }
+    private fun assertNoEvaluationOrState() {
+        assertEquals(0L,count())
+        driver.open(path).use {c -> c.prepare("SELECT count(*) FROM disease_risk_model_state").use {check(it.step());assertEquals(0L,it.getLong(0))}}
+    }
+    suspend fun newGrantRejectsPreviouslyOffCapture() {val s=store();val t=capture(s);consent(true);assertFalse(s.commit(t,evaluation()));assertNoEvaluationOrState()}
+    suspend fun explicitOffDecisionRejectsMissingDecisionCapture() {val s=store();val t=capture(s);consent(false);assertFalse(s.commit(t,evaluation()));assertNoEvaluationOrState()}
+    suspend fun revocationRejectsGrantedCapture() {consent(true);val s=store();val t=capture(s);consent(false,1);assertFalse(s.commit(t,evaluation()));assertNoEvaluationOrState()}
+    suspend fun revokeAndGrantAgainCannotReviveOldCapture() {consent(true);val s=store();val t=capture(s);consent(false,1);consent(true,2);assertFalse(s.commit(t,evaluation()));assertNoEvaluationOrState()}
+    suspend fun unchangedGrantAllowsNormalRiskSave() {consent(true);val s=store();assertTrue(s.commit(capture(s),evaluation()));assertEquals(1L,count())}
+    suspend fun unchangedExplicitOffAllowsNormalRiskSave() {consent(false);val s=store();assertTrue(s.commit(capture(s),evaluation()));assertEquals(1L,count())}
+    suspend fun identicalDecisionNoOpDoesNotRejectCapture() {consent(true);val s=store();val t=capture(s);consent(true,1);assertTrue(s.commit(t,evaluation()));assertEquals(1L,count())}
+    suspend fun missingAuditHeadStopsBeforeInputFactory() {consent(true);mutate("DELETE FROM risk_alert_consent_audit");assertFailsWith<IllegalStateException>{capture(store())};assertEquals(0,factoryCalls);assertNoEvaluationOrState()}
+    suspend fun auditHeadChangeAfterCapturePreventsSave() {consent(true);val s=store();val t=capture(s);mutate("UPDATE risk_alert_consent_audit SET acted_at=101");assertFalse(s.commit(t,evaluation()));assertNoEvaluationOrState()}
+    suspend fun deletedConsentAfterCapturePreventsSave() {consent(true);val s=store();val t=capture(s);mutate("DELETE FROM risk_alert_consent_audit");mutate("DELETE FROM risk_alert_consent");assertFalse(s.commit(t,evaluation()));assertNoEvaluationOrState()}
+    suspend fun systemRecipeRevocationRejectsCapture() {consent(true);val s=store();val t=capture(s);tx.write {sql ->sql.execute("UPDATE risk_alert_consent SET revision=revision+1,enabled=0,updated_by=NULL,updated_at=101,last_action='MODEL_CHANGED'")};assertFalse(s.commit(t,evaluation()));assertNoEvaluationOrState()}
+    suspend fun priorAuditHistoryChangeDoesNotReplaceCurrentHead() {consent(true);consent(false,1);val s=store();val t=capture(s);mutate("UPDATE risk_alert_consent_audit SET acted_at=99 WHERE revision=1");assertTrue(s.commit(t,evaluation()));assertEquals(1L,count())}
+    suspend fun unrelatedOwnerConsentDoesNotRejectCapture() {val s=store();val t=capture(s);mutate("INSERT INTO block(block_id,vineyard_id) VALUES(30,20)");mutate("INSERT INTO disease_risk_monitoring_configuration VALUES(20,30,4,'DOWNY_MILDEW_SECONDARY','1970-01-01',1)");consent(true,owner=9);assertTrue(s.commit(t,evaluation()));assertEquals(1L,count())}
 }

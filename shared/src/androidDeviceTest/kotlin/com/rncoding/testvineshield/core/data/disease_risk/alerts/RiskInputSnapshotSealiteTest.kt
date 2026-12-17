@@ -53,4 +53,17 @@ class RiskInputSnapshotSealiteTest {
  @Test fun originalWorkerAuthorizationUsesActualOwnerPermit()=runTest { runCheck { originalWorkerAuthorizationUsesActualOwnerPermit() } }
  @Test fun foregroundCarriesPermitThroughWeatherAndRisk()=runTest { runCheck { foregroundCarriesPermitThroughWeatherAndRisk() } }
  @Test fun foregroundLogoutDuringRefreshCannotAdoptNewSession()=runTest { runCheck { foregroundLogoutDuringRefreshCannotAdoptNewSession() } }
+    @Test fun newGrantRejectsPreviouslyOffCapture() = runTest { runCheck { newGrantRejectsPreviouslyOffCapture() } }
+    @Test fun explicitOffDecisionRejectsMissingDecisionCapture() = runTest { runCheck { explicitOffDecisionRejectsMissingDecisionCapture() } }
+    @Test fun revocationRejectsGrantedCapture() = runTest { runCheck { revocationRejectsGrantedCapture() } }
+    @Test fun revokeAndGrantAgainCannotReviveOldCapture() = runTest { runCheck { revokeAndGrantAgainCannotReviveOldCapture() } }
+    @Test fun unchangedGrantAllowsNormalRiskSave() = runTest { runCheck { unchangedGrantAllowsNormalRiskSave() } }
+    @Test fun unchangedExplicitOffAllowsNormalRiskSave() = runTest { runCheck { unchangedExplicitOffAllowsNormalRiskSave() } }
+    @Test fun identicalDecisionNoOpDoesNotRejectCapture() = runTest { runCheck { identicalDecisionNoOpDoesNotRejectCapture() } }
+    @Test fun missingAuditHeadStopsBeforeInputFactory() = runTest { runCheck { missingAuditHeadStopsBeforeInputFactory() } }
+    @Test fun auditHeadChangeAfterCapturePreventsSave() = runTest { runCheck { auditHeadChangeAfterCapturePreventsSave() } }
+    @Test fun deletedConsentAfterCapturePreventsSave() = runTest { runCheck { deletedConsentAfterCapturePreventsSave() } }
+    @Test fun systemRecipeRevocationRejectsCapture() = runTest { runCheck { systemRecipeRevocationRejectsCapture() } }
+    @Test fun priorAuditHistoryChangeDoesNotReplaceCurrentHead() = runTest { runCheck { priorAuditHistoryChangeDoesNotReplaceCurrentHead() } }
+    @Test fun unrelatedOwnerConsentDoesNotRejectCapture() = runTest { runCheck { unrelatedOwnerConsentDoesNotRejectCapture() } }
 }
