@@ -51,4 +51,8 @@ class RiskAlertConsentTest {
  @Test fun blockMoveAndReturnCannotReviveConsent()=runTest { runCheck { blockMoveAndReturnCannotReviveConsent() } }
  @Test fun systemRevocationCannotCarryHumanActor()=runTest { runCheck { systemRevocationCannotCarryHumanActor() } }
  @Test fun unrelatedWeatherRowsDoNotRevokeConsent()=runTest { runCheck { unrelatedWeatherRowsDoNotRevokeConsent() } }
+ @Test fun historicalCaptureRetainsOriginalGrantAndSystemAudit()=runTest { runCheck { historicalCaptureRetainsOriginalGrantAndSystemAudit() } }
+ @Test fun historicalCaptureDoesNotExportOtherOwner()=runTest { runCheck { historicalCaptureDoesNotExportOtherOwner() } }
+ @Test fun historicalCaptureLimitsRejectRatherThanTruncate()=runTest { runCheck { historicalCaptureLimitsRejectRatherThanTruncate() } }
+ @Test fun historicalCaptureRequiresCompleteAudit()=runTest { runCheck { historicalCaptureRequiresCompleteAudit() } }
 }

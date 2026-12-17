@@ -92,4 +92,9 @@ internal class RiskAlertConsentChecks(private val driver:SQLiteDriver,private va
     suspend fun systemRevocationCannotCarryHumanActor() {decide(true);assertFails {mutate("UPDATE risk_alert_consent SET enabled=0,revision=2,last_action='VINEYARD_CHANGED',updated_by=1")};assertTrue(read().effective);assertEquals(1L,count("risk_alert_consent_audit"))}
     suspend fun unrelatedWeatherRowsDoNotRevokeConsent() {decide(true);mutate("CREATE TABLE weather_history(weather_id INTEGER PRIMARY KEY,temperature_2m REAL)");mutate("INSERT INTO weather_history VALUES(1,20)");mutate("UPDATE weather_history SET temperature_2m=21");assertTrue(read().effective);assertEquals(1L,count("risk_alert_consent_audit"))}
 
+    suspend fun historicalCaptureRetainsOriginalGrantAndSystemAudit() {decide(true);mutate("UPDATE disease_risk_monitoring_configuration SET enabled=0");val values=transaction {captureRiskConsentHistory(it,1,10,1_000_000)};assertEquals(1,values.size);assertEquals(2L,values.single().origin.revision);assertTrue(values.single().body.contains("MONITORING_CHANGED"));assertFalse(read().effective)}
+    suspend fun historicalCaptureDoesNotExportOtherOwner() {decide(true);assertTrue(transaction {captureRiskConsentHistory(it,9,10,1_000_000)}.isEmpty());assertTrue(read().effective)}
+    suspend fun historicalCaptureLimitsRejectRatherThanTruncate() {decide(true);assertFails {transaction {captureRiskConsentHistory(it,1,0,1_000_000)}};assertFails {transaction {captureRiskConsentHistory(it,1,10,1)}};assertTrue(read().effective)}
+    suspend fun historicalCaptureRequiresCompleteAudit() {decide(true);mutate("DELETE FROM risk_alert_consent_audit");assertFails {transaction {captureRiskConsentHistory(it,1,10,1_000_000)}};assertEquals(1L,count("risk_alert_consent"))}
+
 }
