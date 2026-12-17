@@ -20,10 +20,15 @@ class RoomDiseaseRiskInputSnapshots internal constructor(
     private val issuer=Any()
     private val writer=RiskEvaluationSqlWriter(codec)
     private class Ticket(val issuer:Any,val type:DiseaseRiskModelType,val version:String,val vineyard:Long,val block:Long,val disease:Long,
-        val time:Long,override val loadedState:DiseaseRiskPersistence.StateLoadResult,private val input:DiseaseRiskInputResult?,
+        val time:Long,override val loadedState:DiseaseRiskPersistence.StateLoadResult,input:DiseaseRiskInputResult?,
         val start:Long?,val end:Long?,val stamp:String):DiseaseRiskInputSnapshot() {
         val mutex=Mutex();var consumed=false
-        override val inputResult:DiseaseRiskInputResult? get()=copyInput(input)
+        // Freeze the exact mapped/enriched input now, before model execution. Future attempt persistence uses this body.
+        private val unavailableInput=input.takeUnless {it is DiseaseRiskInputResult.Success}
+        private val capturedInput=(input as? DiseaseRiskInputResult.Success)?.input?.let(RiskCapturedInputCodec::encode)
+        override val inputResult:DiseaseRiskInputResult? get()=capturedInput?.let {
+            DiseaseRiskInputResult.Success(RiskCapturedInputCodec.decode(it))
+        } ?: unavailableInput
     }
     override suspend fun capture(model:DiseaseRiskModel,vineyardId:Long,blockId:Long,diseaseId:Long,calculatedAt:Long):DiseaseRiskInputSnapshot = transactions.read { sql ->
         currentCoroutineContext().ensureActive();require(calculatedAt>=0)
