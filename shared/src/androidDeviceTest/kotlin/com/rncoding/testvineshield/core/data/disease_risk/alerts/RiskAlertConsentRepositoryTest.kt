@@ -13,7 +13,7 @@ class RiskAlertConsentRepositoryTest {
   try { val checks=RiskAlertConsentRepositoryChecks(BundledSQLiteDriver(),File(root,"snapshot.db").absolutePath);checks.initialize();action(checks) }
   finally { check(root.deleteRecursively()) }
  }
-    @Test fun defaultOffPreparationDoesNotWrite() = runTest { runCheck { defaultOffPreparationDoesNotWrite() } }
+    @Test fun defaultOffPreparationDoesNotCreateDecision() = runTest { runCheck { defaultOffPreparationDoesNotCreateDecision() } }
     @Test fun grantAndRevokeUseTrustedActorAndTime() = runTest { runCheck { grantAndRevokeUseTrustedActorAndTime() } }
     @Test fun missingSessionCannotAcquireReader() = runTest { runCheck { missingSessionCannotAcquireReader() } }
     @Test fun wrongAccountCannotAcquireReader() = runTest { runCheck { wrongAccountCannotAcquireReader() } }
@@ -40,4 +40,7 @@ class RiskAlertConsentRepositoryTest {
     @Test fun locationChangeRejectsPendingFirstGrant() = runTest { runCheck { locationChangeRejectsPendingFirstGrant() } }
     @Test fun catalogueChangeRejectsPendingFirstGrant() = runTest { runCheck { catalogueChangeRejectsPendingFirstGrant() } }
     @Test fun writerWaitCannotExtendAbsoluteSessionLifetime() = runTest { runCheck { writerWaitCannotExtendAbsoluteSessionLifetime() } }
+    @Test fun changedModelRevokesBeforeReturningPreparation() = runTest { runCheck { changedModelRevokesBeforeReturningPreparation() } }
+    @Test fun pendingDecisionCannotHideRegistryRevocation() = runTest { runCheck { pendingDecisionCannotHideRegistryRevocation() } }
+    @Test fun freshExplicitDecisionCanGrantAfterRecipeRevocation() = runTest { runCheck { freshExplicitDecisionCanGrantAfterRecipeRevocation() } }
 }

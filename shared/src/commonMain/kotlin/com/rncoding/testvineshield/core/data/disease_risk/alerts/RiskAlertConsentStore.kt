@@ -13,7 +13,7 @@ internal data class ConsentWriteResult(val outcome: ConsentWriteOutcome, val sna
  * Current policy permits only the owner as actor; role/membership permissions are future work.
  */
 internal class RiskAlertConsentStore {
-    private val policy = "risk-alert-consent-v1"
+    private val policy = RiskAlertConsentPolicy.VERSION
     private data class Configuration(val start: LocalDate, val enabled: Boolean)
     private data class Stored(val revision: Long, val granted: Boolean, val start: LocalDate,
         val modelVersion: String, val policyVersion: String, val actor: Long?, val at: Long, val action: RiskAlertConsentAction)

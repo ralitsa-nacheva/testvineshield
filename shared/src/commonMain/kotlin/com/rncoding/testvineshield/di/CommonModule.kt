@@ -197,6 +197,7 @@ val commonModule =
         single<AppInitializer> {
             DefaultAppInitializer {
                 get<VineshieldDatabaseProvider>().initialize()
+                get<com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertConsentRecipeReconciler>().reconcile()
                 get<DiseaseCatalogueSeeder>().seed()
             }
         }
@@ -518,10 +519,20 @@ val commonModule =
             )
         }
 
+        single {
+            com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRecipeReconcilerImpl(
+                database = get<VineshieldDatabase>(), registry = get<DiseaseRiskModelRegistry>(), clock = get<AppClock>()
+            )
+        }
+        single<com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertConsentRecipeReconciler> {
+            get<com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRecipeReconcilerImpl>()
+        }
+
         single<com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertConsentRepository> {
             com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRepositoryImpl(
                 database = get<VineshieldDatabase>(), sessions = get<SessionManager>(),
-                registry = get<DiseaseRiskModelRegistry>(), clock = get<AppClock>()
+                registry = get<DiseaseRiskModelRegistry>(), clock = get<AppClock>(),
+                reconciler = get<com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRecipeReconcilerImpl>()
             )
         }
 

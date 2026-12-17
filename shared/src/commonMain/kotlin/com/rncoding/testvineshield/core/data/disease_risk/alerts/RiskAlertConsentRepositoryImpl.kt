@@ -16,10 +16,11 @@ class RiskAlertConsentRepositoryImpl internal constructor(
     private val transactions:RiskSnapshotTransactions,
     private val sessions:SessionManager,
     private val registry:DiseaseRiskModelRegistry,
-    private val clock:AppClock
+    private val clock:AppClock,
+    private val reconciler:RiskAlertConsentRecipeReconcilerImpl
 ):RiskAlertConsentRepository {
-    constructor(database:RoomDatabase,sessions:SessionManager,registry:DiseaseRiskModelRegistry,clock:AppClock):
-        this(RoomRiskSnapshotTransactions(database),sessions,registry,clock)
+    constructor(database:RoomDatabase,sessions:SessionManager,registry:DiseaseRiskModelRegistry,clock:AppClock,reconciler:RiskAlertConsentRecipeReconcilerImpl):
+        this(RoomRiskSnapshotTransactions(database),sessions,registry,clock,reconciler)
     private val issuer=Any()
     private val store=RiskAlertConsentStore()
     private sealed interface Cell {
@@ -73,7 +74,8 @@ class RiskAlertConsentRepositoryImpl internal constructor(
         when(val permit=sessions.issueOperationPermit(ownerId)) {
             is Result.Error -> Result.Error(permit.error)
             is Result.Success -> sessions.withOperationPermit(permit.data) {
-                transactions.read {sql ->
+                transactions.write {sql ->
+                    reconciler.reconcile(sql,ownerId)
                     scope(sql,ownerId,vineyardId,blockId,diseaseId,modelType)?.let {recipe ->
                         val now=clock.nowMillis();check(now>=0)
                         Ticket(issuer,permit.data,recipe,store.read(sql,recipe.scope,ownerId),now)
@@ -100,6 +102,7 @@ class RiskAlertConsentRepositoryImpl internal constructor(
                         val actedAt=clock.nowMillis()
                         if(actedAt>=ticket.permit.expiresAt || actedAt<ticket.createdAt || actedAt-ticket.createdAt>=CONFIRMATION_TTL_MILLIS)
                             return@write RiskAlertConsentChange.EXPIRED
+                        reconciler.reconcile(sql,ticket.permit.userId)
                         val old=ticket.scope
                         val current=scope(sql,old.ownerId,old.vineyardId,old.blockId,old.diseaseId,old.modelType)
                         if(current!=ticket.recipe) RiskAlertConsentChange.STALE

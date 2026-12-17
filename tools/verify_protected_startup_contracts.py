@@ -15,7 +15,11 @@ class Contracts(unittest.TestCase):
             self.assertIn('get<VineshieldDatabaseProvider>().requireReady()',s)
     def test_catalogue_seeding_follows_provider_initialization(self):
         s=source('commonMain','di/CommonModule.kt')
-        self.assertLess(s.index('get<VineshieldDatabaseProvider>().initialize()'),s.index('get<DiseaseCatalogueSeeder>().seed()'))
+        initialization=s.index('get<VineshieldDatabaseProvider>().initialize()')
+        reconciliation=s.index('get<com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertConsentRecipeReconciler>().reconcile()')
+        seeding=s.index('get<DiseaseCatalogueSeeder>().seed()')
+        self.assertLess(initialization,reconciliation)
+        self.assertLess(reconciliation,seeding)
     def test_platform_factories_select_fixed_candidate_and_memory_schema(self):
         for src,prefix in [('androidMain','Android'),('iosMain','Ios')]:
             s=source(src,f'core/data/local/database/{prefix}ProtectedDatabaseProvider.kt')

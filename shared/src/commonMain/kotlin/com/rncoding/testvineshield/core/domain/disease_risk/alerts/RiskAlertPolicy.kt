@@ -21,6 +21,9 @@ enum class RiskAlertHoldReason {
 
 /** Provisional environmental-condition policy, not diagnosis, crop loss or spray advice. */
 object RiskAlertPolicy {
+    /** Advance when alert admissibility/severity/authorization rules change; never reuse an old identity. */
+    const val CONSENT_VERSION = "risk-alert-consent-v1"
+
     fun assess(evidence: RiskAlertEvidence, monitoringEnabled: Boolean,
         automaticAlertsEnabled: Boolean = false): RiskAlertAssessment {
         fun hold(reason: RiskAlertHoldReason) = RiskAlertAssessment.Unavailable(evidence, reason)
