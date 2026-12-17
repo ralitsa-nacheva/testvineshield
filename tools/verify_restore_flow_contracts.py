@@ -23,8 +23,11 @@ class Contracts(unittest.TestCase):
   reviewed_p10b2b={'data/backup/BackupRestoreEngineImpl.kt': '1aba493c7a99b71c83f28dc1b39eee5e680a732ea0421482c78101f31d840ec9', 'data/backup/BackupImportValidation.kt': 'a3dca6ad4c2635c908349d48c7b68750257126e36a4a50ae8c1aebbd92f3197c', 'data/backup/BackupImportFields.kt': '2b04802512dabe2cb8d1d74c796dbf94843d6b1bb4bf304541b91b07e089b9fa', 'data/backup/BackupPayloadCodec.kt': 'fc62a499d8c6b2ac7362c1bf40a33d6f61c574740ab397966ab1627e2d05ed12', 'data/backup/BackupTablePolicy.kt': 'fdf49ba459cc9ab2236b77c4fa13aad03932a93602911cf77115ffebe6d84caf', 'data/local/database/VineshieldDatabase.kt': '581efc7e246d46f9272393191e0e4752b1395aa3d91ac40129e1c49aae94c8b2'}
   # P10B3B2H reviewed: two consent entities/schema17 and live consent exclusions only.
   reviewed_p10b3b2h={'data/backup/BackupImportValidation.kt': '0cdf5723d1be2bb73ed16bb59512af843218d8c964cdc930dcd8d1e570397064', 'data/backup/BackupTablePolicy.kt': '03595a3f23f3c1729d84fe5926b9983ce6fd83c7647a0f45867d2b2976626297', 'data/local/database/VineshieldDatabase.kt': 'a7ee9de7d0ada761c3a2d9a1232a47b418a2366531a7610cb09e4ea8502155a5'}
+  # M reviewed schema18 entity/exclusion and frozen payload5 kind gate.
+  reviewed_p10b3b2m={'data/backup/BackupTablePolicy.kt': '4d57975afef4c16b3aeeeff983b2b5fe5898645fb2824edfde6c6aee25ff8d84', 'data/local/database/VineshieldDatabase.kt': '4cbd12c69944c9af2ad88dce8e377bce35a8e1f23c26bc4adb2accdfb4ff2747', 'data/backup/BackupImportValidation.kt': '5ee63cbaaceee77a17ed263125f0ac4a568eb1f530457029bd746eea3d6f5c51'}
   for relative,digest in expected_hashes.items():
    accepted={digest}
+   if relative in reviewed_p10b3b2m: accepted.add(reviewed_p10b3b2m[relative])
    if relative in reviewed_p10b3b2h: accepted.add(reviewed_p10b3b2h[relative])
    if relative in reviewed_p10b2b: accepted.add(reviewed_p10b2b[relative])
    if relative=='data/backup/BackupImportValidation.kt':

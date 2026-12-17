@@ -1,6 +1,6 @@
 package com.rncoding.testvineshield.core.data.disease_risk.alerts
 
-internal enum class InertRiskHistoryKind { JOURNAL, CONSENT }
+internal enum class InertRiskHistoryKind { JOURNAL, CONSENT, ATTEMPT }
 internal data class InertRiskHistoryOrigin(val kind:InertRiskHistoryKind,val ownerId:Long,val key:String)
 
 /** Caller must explicitly permit format kinds for its payload version. No live-state decoder. */
@@ -15,6 +15,11 @@ internal object InertRiskHistoryCodec {
             require(InertRiskHistoryKind.CONSENT in permittedKinds)
             val origin=RiskConsentHistoryCodec.validate(body)
             InertRiskHistoryOrigin(InertRiskHistoryKind.CONSENT,origin.ownerId,origin.key)
+        }
+        body.startsWith("{\"version\":3,\"kind\":\"ATTEMPT_HISTORY\",") -> {
+            require(InertRiskHistoryKind.ATTEMPT in permittedKinds)
+            val origin=RiskAttemptHistoryCodec.validate(body)
+            InertRiskHistoryOrigin(InertRiskHistoryKind.ATTEMPT,origin.ownerId,origin.key)
         }
         else -> error("Unsupported inert risk history format.")
     }

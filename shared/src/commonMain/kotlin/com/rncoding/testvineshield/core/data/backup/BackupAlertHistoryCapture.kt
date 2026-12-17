@@ -1,5 +1,6 @@
 package com.rncoding.testvineshield.core.data.backup
 
+import com.rncoding.testvineshield.core.data.disease_risk.alerts.captureRiskAttemptHistory
 import androidx.room.PooledConnection
 import com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertJournalSql
 import com.rncoding.testvineshield.core.data.disease_risk.alerts.captureRiskConsentHistory
@@ -62,5 +63,13 @@ internal suspend fun captureAlertHistory(connection: PooledConnection, ownerId: 
             BackupValue.Integer(origin.diseaseId),BackupValue.Integer(origin.ownerId),BackupValue.Text(origin.key),
             BackupValue.Integer(capturedAt),BackupValue.Text(capsule.body))
     }
-    return existing.copy(rows=existing.rows+added+consentRows)
+    val attempts=captureRiskAttemptHistory(object:RiskAlertJournalSql {
+        override suspend fun <T> statement(sql:String,block:(androidx.sqlite.SQLiteStatement)->T):T = connection.usePrepared(sql,block)
+    },ownerId,minOf(100_000,remainingRows-added.size-consentRows.size),remainingBytes-encodedBytes)
+    val attemptRows=attempts.map {capsule ->
+        val origin=capsule.origin;check(id<Long.MAX_VALUE);id++
+        listOf(BackupValue.Integer(id),BackupValue.Integer(origin.vineyardId),BackupValue.Integer(origin.blockId),
+            BackupValue.Integer(origin.diseaseId),BackupValue.Integer(origin.ownerId),BackupValue.Text(origin.key),BackupValue.Integer(capturedAt),BackupValue.Text(capsule.body))
+    }
+    return existing.copy(rows=existing.rows+added+consentRows+attemptRows)
 }

@@ -108,8 +108,8 @@ class WorkspaceCatalogueIntegrationTest {
         repository.createDisease(disease().copy(name = "PRIVATE_OTHER"))
         val snapshot = assertIs<Result.Success<com.rncoding.testvineshield.core.domain.backup.OwnedBackupSnapshot>>(
             BackupSnapshotRepositoryImpl(db).capture(first.userId, 100)).data
-        assertEquals(5, snapshot.payloadVersion)
-        assertEquals(17, snapshot.sourceRoomVersion)
+        assertEquals(6, snapshot.payloadVersion)
+        assertEquals(18, snapshot.sourceRoomVersion)
         assertFalse(snapshot.toString().contains("PRIVATE_OTHER"))
         val rows = snapshot.tables.single { it.name == "disease" }
         assertEquals(4, rows.rows.size)

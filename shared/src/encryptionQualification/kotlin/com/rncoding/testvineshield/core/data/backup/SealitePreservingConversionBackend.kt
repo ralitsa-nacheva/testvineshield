@@ -24,7 +24,7 @@ internal class SealitePreservingConversionBackend {
             check(query(protected, "PRAGMA cipher_status") == "1")
             protected.prepare("PRAGMA cipher_integrity_check").use { check(!it.step()) }
             BundledSQLiteDriver().open(source, 1).use { original ->
-                check(SQLiteContentVerifier().compare(original, protected) == ContentVerification.Equal) {
+                check(SQLiteContentVerifier(4L*1024*1024).compare(original, protected) == ContentVerification.Equal) {
                     "Copy verification failed; preserve both files."
                 }
             }

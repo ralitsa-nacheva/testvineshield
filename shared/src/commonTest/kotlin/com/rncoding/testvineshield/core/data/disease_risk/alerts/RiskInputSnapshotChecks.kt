@@ -51,7 +51,7 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
             val points=sql.statement("SELECT timestamp,temperature_2m FROM weather_history WHERE vineyard_id=2 ORDER BY timestamp") { s -> buildList {
                 while(s.step()) add(DiseaseRiskWeatherPoint(s.getLong(0),s.getDouble(1),80.0,10.0,0.0,0.2,0.2,null,false))
             } }
-            return DiseaseRiskInputResult.Success(DiseaseRiskInput(diseaseId,vineyardId,blockId,"UTC",points,emptyList(),DiseaseRiskHostContext(null,null,emptyList())))
+            return DiseaseRiskInputResult.Success(DiseaseRiskInput(diseaseId,vineyardId,blockId,"UTC",points,emptyList(),DiseaseRiskHostContext(null,null,emptyList()),kotlinx.datetime.LocalDate(1970,1,1)))
         }
     }
     private fun store(transactions:RiskSnapshotTransactions=tx)=RoomDiseaseRiskInputSnapshots(transactions,factory,persistence,DiseaseRiskStateCodec())
@@ -67,7 +67,7 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
         }
         c.execSQL("CREATE TABLE user(user_id INTEGER PRIMARY KEY)")
         c.execSQL("INSERT INTO user VALUES(1),(9)")
-        (RiskAlertConsentSchema.statements+RiskAlertConsentRevocationSchema.statements).forEach(c::execSQL)
+        (RiskAlertConsentSchema.statements+RiskAlertConsentRevocationSchema.statements+RiskAlertAttemptSchema.statements).forEach(c::execSQL)
         c.execSQL("INSERT INTO vineyard(vineyard_id,user_id,latitude,longitude,time_zone) VALUES(2,1,42,23,'UTC'),(20,9,40,22,'UTC')")
         c.execSQL("INSERT INTO block(block_id,vineyard_id) VALUES(3,2)")
         c.execSQL("INSERT INTO disease(disease_id,is_predefined,code) VALUES(4,1,'GRAPE_DOWNY_MILDEW')")
@@ -253,4 +253,31 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     suspend fun systemRecipeRevocationRejectsCapture() {consent(true);val s=store();val t=capture(s);tx.write {sql ->sql.execute("UPDATE risk_alert_consent SET revision=revision+1,enabled=0,updated_by=NULL,updated_at=101,last_action='MODEL_CHANGED'")};assertFalse(s.commit(t,evaluation()));assertNoEvaluationOrState()}
     suspend fun priorAuditHistoryChangeDoesNotReplaceCurrentHead() {consent(true);consent(false,1);val s=store();val t=capture(s);mutate("UPDATE risk_alert_consent_audit SET acted_at=99 WHERE revision=1");assertTrue(s.commit(t,evaluation()));assertEquals(1L,count())}
     suspend fun unrelatedOwnerConsentDoesNotRejectCapture() {val s=store();val t=capture(s);mutate("INSERT INTO block(block_id,vineyard_id) VALUES(30,20)");mutate("INSERT INTO disease_risk_monitoring_configuration VALUES(20,30,4,'DOWNY_MILDEW_SECONDARY','1970-01-01',1)");consent(true,owner=9);assertTrue(s.commit(t,evaluation()));assertEquals(1L,count())}
+
+    private suspend fun attemptRow():List<String?> {
+        val input=assertIs<DiseaseRiskInputResult.Success>(capture(store()).inputResult).input
+        val source=tx.read {RiskInputSourceStamp(it).capture(2,3,4,type,0,86_400_000)}
+        return listOf("00000000-0000-0000-0000-000000000001","1","2","3","4",type.name,version,RiskAlertConsentPolicy.VERSION,"1","86400002","86400001","0","86400000",RiskCapturedInputCodec.encode(input),source,null,null,"1","CAPTURED",null,null)
+    }
+    private fun attempts()=driver.open(path).use {c ->c.prepare("SELECT count(*) FROM risk_alert_attempt").use {check(it.step());it.getLong(0)}}
+    suspend fun attemptIsDurableBeforeAnyEvaluation() {consent(true);val row=attemptRow();assertEquals(AttemptCaptureOutcome.INSERTED,tx.write {RiskAlertAttemptStore().capture(it,row)});assertEquals(1L,attempts());assertNoEvaluationOrState();val saved=tx.read {RiskAlertAttemptStore().read(it,row[0]!!)};assertEquals(row,saved)}
+    suspend fun repeatedCaptureKeyIsIdempotent() {consent(true);val row=attemptRow();tx.write {RiskAlertAttemptStore().capture(it,row)};assertEquals(AttemptCaptureOutcome.DUPLICATE,tx.write {RiskAlertAttemptStore().capture(it,row)});assertEquals(1L,attempts())}
+    suspend fun captureKeyBodyConflictCannotOverwrite() {consent(true);val row=attemptRow();tx.write {RiskAlertAttemptStore().capture(it,row)};val changed=row.toMutableList().also {it[9]="86400003"};assertFailsWith<IllegalStateException>{tx.write {RiskAlertAttemptStore().capture(it,changed)}};assertEquals(row,tx.read {RiskAlertAttemptStore().read(it,row[0]!!)})}
+    suspend fun changedConsentPreventsAttemptCapture() {consent(true);val row=attemptRow();consent(false,1);assertEquals(AttemptCaptureOutcome.STALE,tx.write {RiskAlertAttemptStore().capture(it,row)});assertEquals(0L,attempts())}
+    suspend fun changedSourcePreventsAttemptCapture() {consent(true);val row=attemptRow();mutate("UPDATE weather_history SET temperature_2m=21 WHERE weather_id=1");assertEquals(AttemptCaptureOutcome.STALE,tx.write {RiskAlertAttemptStore().capture(it,row)});assertEquals(0L,attempts())}
+    suspend fun wrongPreviousStatePreventsAttemptCapture() {consent(true);val row=attemptRow().toMutableList().also {it[15]="bad";it[16]="{}"};assertEquals(AttemptCaptureOutcome.STALE,tx.write {RiskAlertAttemptStore().capture(it,row)});assertEquals(0L,attempts())}
+    suspend fun attemptInsertRollsBackOnFailure() {consent(true);val row=attemptRow();assertFailsWith<IllegalStateException>{tx.write {RiskAlertAttemptStore().capture(it,row);error("controlled")}};assertEquals(0L,attempts())}
+    suspend fun attemptInsertRollsBackOnCancellation() {consent(true);val row=attemptRow();assertFailsWith<CancellationException>{tx.write {RiskAlertAttemptStore().capture(it,row);throw CancellationException("controlled")}};assertEquals(0L,attempts())}
+    suspend fun attemptHistoryKeepsOriginAndRejectsLegacyKinds() {consent(true);val row=attemptRow();tx.write {RiskAlertAttemptStore().capture(it,row)};val capsule=tx.read {captureRiskAttemptHistory(it,1,10,4_194_304)}.single();assertEquals(row,RiskAttemptHistoryCodec.cells(capsule.body));assertEquals(1L,capsule.origin.ownerId);assertFails {InertRiskHistoryCodec.validate(capsule.body,setOf(InertRiskHistoryKind.JOURNAL,InertRiskHistoryKind.CONSENT))};assertEquals(InertRiskHistoryKind.ATTEMPT,InertRiskHistoryCodec.validate(capsule.body,setOf(InertRiskHistoryKind.ATTEMPT)).kind)}
+    suspend fun attemptHistoryBoundsFailWithoutTruncation() {consent(true);val row=attemptRow();tx.write {RiskAlertAttemptStore().capture(it,row)};assertFails{tx.read {captureRiskAttemptHistory(it,1,0,4_194_304)}};assertFails{tx.read {captureRiskAttemptHistory(it,1,10,1)}};assertEquals(1L,attempts())}
+    suspend fun attemptHistoryDoesNotLeakAcrossOwners() {consent(true);val row=attemptRow();tx.write {RiskAlertAttemptStore().capture(it,row)};assertTrue(tx.read {captureRiskAttemptHistory(it,9,10,4_194_304)}.isEmpty())}
+    suspend fun attemptTableRejectsImpossibleTerminalState() {consent(true);val row=attemptRow();tx.write {RiskAlertAttemptStore().capture(it,row)};assertFails{mutate("UPDATE risk_alert_attempt SET revision=2,outcome='COMMITTED'")};assertEquals("CAPTURED",tx.read {RiskAlertAttemptStore().read(it,row[0]!!)}!![18])}
+    suspend fun attemptTerminalHistoryUsesAnotherRevisionKey() {consent(true);val row=attemptRow();val terminal=row.toMutableList().also {it[17]="2";it[18]="INTERRUPTED";it[19]="86400003"};assertNotEquals(RiskAttemptHistoryCodec.validate(RiskAttemptHistoryCodec.encode(row)).key,RiskAttemptHistoryCodec.validate(RiskAttemptHistoryCodec.encode(terminal)).key)}
+    suspend fun protectionComparisonSupportsHistoryCapsuleBudget() {
+        mutate("INSERT INTO risk_alert_archive VALUES(77,2,3,4,1,'opaque-history',100,printf('%.*c',1100000,'x'))")
+        driver.open(path).use {a ->driver.open(path).use {b ->
+            assertEquals(com.rncoding.testvineshield.core.data.database_protection.ContentVerification.Unsupported,com.rncoding.testvineshield.core.data.database_protection.SQLiteContentVerifier().compare(a,b))
+            assertEquals(com.rncoding.testvineshield.core.data.database_protection.ContentVerification.Equal,com.rncoding.testvineshield.core.data.database_protection.SQLiteContentVerifier(4L*1024*1024).compare(a,b))
+        }}
+    }
 }

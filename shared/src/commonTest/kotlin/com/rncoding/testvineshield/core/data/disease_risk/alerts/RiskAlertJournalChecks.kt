@@ -43,7 +43,7 @@ internal class RiskAlertJournalChecks(private val driver: SQLiteDriver, private 
                 "INSERT INTO vineyard VALUES(2,1)","INSERT INTO block VALUES(3,2)","INSERT INTO disease VALUES(4,1,NULL)",
                 "INSERT INTO journal_test_source VALUES(1,'snapshot-v1')"
             ).forEach { execute(it) }
-            (RiskAlertJournalSchema.statements+RiskAlertConsentSchema.statements).forEach { execute(it) }
+            (RiskAlertJournalSchema.statements+RiskAlertConsentSchema.statements+RiskAlertAttemptSchema.statements).forEach { execute(it) }
         }
     }
     private suspend fun write(sql: RiskAlertJournalSql, item: RiskAlertEvidence): Long {

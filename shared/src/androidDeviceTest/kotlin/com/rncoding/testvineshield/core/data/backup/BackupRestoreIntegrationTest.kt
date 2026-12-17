@@ -66,6 +66,23 @@ class BackupRestoreIntegrationTest {
     private suspend fun execute(sql: String) { db.useWriterConnection { c -> c.usePrepared(sql) {it.step()} } }
     private suspend fun counts()=BackupTablePolicy.tables.associate { it.name to scalar("SELECT count(*) FROM \"${it.name}\"") }
 
+    @Test fun attemptHistoryRestoresWithoutLiveAttemptOrConsent(): Unit=runBlocking {
+        val source=snapshot.sourceOwnerId
+        val ids=db.useReaderConnection {c ->c.usePrepared("SELECT vineyard_id,block_id,disease_id,model_type FROM disease_risk_monitoring_configuration LIMIT 1") {check(it.step());listOf(it.getLong(0).toString(),it.getLong(1).toString(),it.getLong(2).toString(),it.getText(3))}}
+        val input=com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskInput(ids[2].toLong(),ids[0].toLong(),ids[1].toLong(),"UTC",listOf(com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskWeatherPoint(0,20.0,null,null,null,null,null,null,null)),emptyList(),com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskHostContext(null,null,emptyList()),LocalDate(1970,1,1))
+        val row=listOf("00000000-0000-0000-0000-000000000001",source.toString(),ids[0],ids[1],ids[2],ids[3],"fixture-model","risk-alert-consent-v1","1","3600002","3600001","0","3600000",RiskCapturedInputCodec.encode(input),"risk-input-source-v2;historical-fixture",null,null,"1","CAPTURED",null,null)
+        val body=RiskAttemptHistoryCodec.encode(row)
+        db.useWriterConnection {c ->c.usePrepared("INSERT INTO risk_alert_attempt(${RiskAlertAttemptSchema.columns.joinToString(",")}) VALUES(${row.indices.joinToString(","){"?${it+1}"}})") {s ->
+            val values:List<Any?> =row.mapIndexed {i,v ->if(v==null)null else if(i in RiskAttemptHistoryCodec.numeric)v.toLong() else v};s.bindJournal(values.toTypedArray());check(!s.step())
+        }}
+        snapshot=assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(source,100)).data
+        assertEquals(6,snapshot.payloadVersion);assertEquals(18,snapshot.sourceRoomVersion)
+        assertIs<Result.Success<BackupImportOutcome>>(engine.commit(stage()))
+        assertEquals(0L,scalar("SELECT count(*) FROM risk_alert_attempt WHERE owner_id=$owner"))
+        assertEquals(0L,scalar("SELECT count(*) FROM risk_alert_consent WHERE owner_id=$owner"))
+        val destination=assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(owner,101)).data
+        assertTrue(destination.tables.single {it.name=="risk_alert_archive"}.rows.any {(it[7] as BackupValue.Text).value==body})
+    }
     @Test fun consentHistoryRestoresAsArchiveWithoutDestinationGrant(): Unit = runBlocking {
         val source=snapshot.sourceOwnerId
         db.useWriterConnection { connection -> connection.immediateTransaction {
@@ -79,7 +96,7 @@ class BackupRestoreIntegrationTest {
             assertEquals(ConsentWriteOutcome.APPLIED,RiskAlertConsentStore().decide(sql,scope,source,0,true,99).outcome)
         } }
         snapshot=assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(source,100)).data
-        assertEquals(5,snapshot.payloadVersion);assertEquals(17,snapshot.sourceRoomVersion)
+        assertEquals(6,snapshot.payloadVersion);assertEquals(18,snapshot.sourceRoomVersion)
         val archive=snapshot.tables.single {it.name=="risk_alert_archive"}
         val body=(archive.rows.single { (it[7] as BackupValue.Text).value.contains("CONSENT_HISTORY") }[7] as BackupValue.Text).value
         assertIs<Result.Success<BackupImportOutcome>>(engine.commit(stage()))

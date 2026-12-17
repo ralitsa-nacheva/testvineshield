@@ -66,4 +66,18 @@ class RiskInputSnapshotSealiteTest {
     @Test fun systemRecipeRevocationRejectsCapture() = runTest { runCheck { systemRecipeRevocationRejectsCapture() } }
     @Test fun priorAuditHistoryChangeDoesNotReplaceCurrentHead() = runTest { runCheck { priorAuditHistoryChangeDoesNotReplaceCurrentHead() } }
     @Test fun unrelatedOwnerConsentDoesNotRejectCapture() = runTest { runCheck { unrelatedOwnerConsentDoesNotRejectCapture() } }
+    @Test fun attemptIsDurableBeforeAnyEvaluation() = runTest { runCheck { attemptIsDurableBeforeAnyEvaluation() } }
+    @Test fun repeatedCaptureKeyIsIdempotent() = runTest { runCheck { repeatedCaptureKeyIsIdempotent() } }
+    @Test fun captureKeyBodyConflictCannotOverwrite() = runTest { runCheck { captureKeyBodyConflictCannotOverwrite() } }
+    @Test fun changedConsentPreventsAttemptCapture() = runTest { runCheck { changedConsentPreventsAttemptCapture() } }
+    @Test fun changedSourcePreventsAttemptCapture() = runTest { runCheck { changedSourcePreventsAttemptCapture() } }
+    @Test fun wrongPreviousStatePreventsAttemptCapture() = runTest { runCheck { wrongPreviousStatePreventsAttemptCapture() } }
+    @Test fun attemptInsertRollsBackOnFailure() = runTest { runCheck { attemptInsertRollsBackOnFailure() } }
+    @Test fun attemptInsertRollsBackOnCancellation() = runTest { runCheck { attemptInsertRollsBackOnCancellation() } }
+    @Test fun attemptHistoryKeepsOriginAndRejectsLegacyKinds() = runTest { runCheck { attemptHistoryKeepsOriginAndRejectsLegacyKinds() } }
+    @Test fun attemptHistoryBoundsFailWithoutTruncation() = runTest { runCheck { attemptHistoryBoundsFailWithoutTruncation() } }
+    @Test fun attemptHistoryDoesNotLeakAcrossOwners() = runTest { runCheck { attemptHistoryDoesNotLeakAcrossOwners() } }
+    @Test fun attemptTableRejectsImpossibleTerminalState() = runTest { runCheck { attemptTableRejectsImpossibleTerminalState() } }
+    @Test fun attemptTerminalHistoryUsesAnotherRevisionKey() = runTest { runCheck { attemptTerminalHistoryUsesAnotherRevisionKey() } }
+    @Test fun protectionComparisonSupportsHistoryCapsuleBudget() = runTest { runCheck { protectionComparisonSupportsHistoryCapsuleBudget() } }
 }

@@ -33,12 +33,12 @@ class ConsentRoomSchemaIntegrationTest {
                 // Declared structural16 fixture, never represented as a historical generated identity.
                 c.execSQL("BEGIN IMMEDIATE")
                 RiskAlertConsentRevocationSchema.names.forEach {c.execSQL("DROP TRIGGER $it")}
-                c.execSQL("DROP TABLE risk_alert_consent_audit");c.execSQL("DROP TABLE risk_alert_consent")
+                c.execSQL("DROP TABLE risk_alert_attempt");c.execSQL("DROP TABLE risk_alert_consent_audit");c.execSQL("DROP TABLE risk_alert_consent")
                 c.execSQL("UPDATE room_master_table SET identity_hash='11111111111111111111111111111111' WHERE id=42")
                 c.execSQL("PRAGMA user_version=16");c.execSQL("COMMIT")
                 if(native) {
                     c.execSQL("PRAGMA foreign_keys=ON");c.execSQL("PRAGMA synchronous=FULL")
-                    assertEquals(ConsentSchemaUpgradeOutcome.Upgraded,SQLiteConsentSchemaUpgrade().upgrade(c,canonical))
+                    assertEquals(AttemptSchemaUpgradeOutcome.Upgraded,SQLiteAttemptSchemaUpgrade().upgrade(c,canonical))
                 }
             }
             db=buildVineshieldDatabase(builder(path),driver)
