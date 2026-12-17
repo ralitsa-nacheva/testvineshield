@@ -518,6 +518,13 @@ val commonModule =
             )
         }
 
+        single<com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertConsentRepository> {
+            com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRepositoryImpl(
+                database = get<VineshieldDatabase>(), sessions = get<SessionManager>(),
+                registry = get<DiseaseRiskModelRegistry>(), clock = get<AppClock>()
+            )
+        }
+
         single<DiseaseRiskInputSnapshots> {
             SessionBoundDiseaseRiskInputSnapshots(
                 database = get<VineshieldDatabase>(),
