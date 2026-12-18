@@ -545,7 +545,9 @@ val commonModule =
                     persistence = get<DiseaseRiskPersistence>(),
                     stateCodec = get<DiseaseRiskStateCodec>()
                 ),
-                sessions = get<com.rncoding.testvineshield.core.domain.security.SessionManager>()
+                sessions = get<com.rncoding.testvineshield.core.domain.security.SessionManager>(),
+                registry = get<DiseaseRiskModelRegistry>(), clock = get<AppClock>(),
+                digest = get<com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertSha256>()
             )
         }
         single<DiseaseRiskEngine> {

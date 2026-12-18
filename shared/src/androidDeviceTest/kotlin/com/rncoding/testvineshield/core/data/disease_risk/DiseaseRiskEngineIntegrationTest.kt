@@ -37,6 +37,7 @@ class DiseaseRiskEngineIntegrationTest {
             .build()
 
         val testDatabaseModule = module {
+            single<com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertSha256> { com.rncoding.testvineshield.core.data.disease_risk.alerts.AndroidRiskAlertSha256 }
             single<VineshieldDatabase> { database }
             // Resolution tests use explicit session dependencies, independent of platform storage.
             single<com.rncoding.testvineshield.core.domain.security.SessionManager> {
@@ -118,6 +119,7 @@ class DiseaseRiskEngineIntegrationTest {
                 .build()
 
         val testDatabaseModule = module {
+            single<com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertSha256> { com.rncoding.testvineshield.core.data.disease_risk.alerts.AndroidRiskAlertSha256 }
             single<VineshieldDatabase> { database }
             // Resolution tests use explicit session dependencies, independent of platform storage.
             single<com.rncoding.testvineshield.core.domain.security.SessionManager> {

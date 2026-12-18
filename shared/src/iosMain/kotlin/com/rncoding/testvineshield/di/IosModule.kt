@@ -23,6 +23,7 @@ import org.koin.dsl.module
 
 val iosModule =
     module {
+        single<com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertSha256> { com.rncoding.testvineshield.core.data.disease_risk.alerts.IosRiskAlertSha256 }
 
         /*
          * Database

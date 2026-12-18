@@ -42,6 +42,7 @@ class DiseaseRiskEngineEndToEndTest {
             var testOwnerId = 0L
             val testDatabaseModule = module {
                 single<com.rncoding.testvineshield.core.domain.security.SessionManager> { riskTestSessionManager(testOwnerId) }
+                single<com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertSha256> { com.rncoding.testvineshield.core.data.disease_risk.alerts.AndroidRiskAlertSha256 }
                 single<VineshieldDatabase> {
                     database
                 }
@@ -242,6 +243,7 @@ class DiseaseRiskEngineEndToEndTest {
         var testOwnerId = 0L
             val testDatabaseModule = module {
                 single<com.rncoding.testvineshield.core.domain.security.SessionManager> { riskTestSessionManager(testOwnerId) }
+            single<com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertSha256> { com.rncoding.testvineshield.core.data.disease_risk.alerts.AndroidRiskAlertSha256 }
             single<VineshieldDatabase> { database }
         }
 

@@ -13,7 +13,7 @@ class RoomDiseaseRiskInputSnapshots internal constructor(
     private val transactions:RiskSnapshotTransactions,
     private val factory:DiseaseRiskInputFactory,
     private val persistence:DiseaseRiskPersistence,
-    codec:DiseaseRiskStateCodec
+    private val codec:DiseaseRiskStateCodec
 ):DiseaseRiskInputSnapshots {
     constructor(database:RoomDatabase,inputFactory:DiseaseRiskInputFactory,persistence:DiseaseRiskPersistence,stateCodec:DiseaseRiskStateCodec):
         this(RoomRiskSnapshotTransactions(database),inputFactory,persistence,stateCodec)
@@ -21,11 +21,11 @@ class RoomDiseaseRiskInputSnapshots internal constructor(
     private val writer=RiskEvaluationSqlWriter(codec)
     private class Ticket(val issuer:Any,val type:DiseaseRiskModelType,val version:String,val vineyard:Long,val block:Long,val disease:Long,
         val time:Long,override val loadedState:DiseaseRiskPersistence.StateLoadResult,input:DiseaseRiskInputResult?,
-        val start:Long?,val end:Long?,val stamp:String):DiseaseRiskInputSnapshot() {
+        val start:Long?,val end:Long?,val stamp:String,val owner:Long,val consentRevision:Long?,val previousType:String?,val previousPayload:String?):DiseaseRiskInputSnapshot() {
         val mutex=Mutex();var consumed=false
         // Freeze the exact mapped/enriched input now, before model execution. Future attempt persistence uses this body.
         private val unavailableInput=input.takeUnless {it is DiseaseRiskInputResult.Success}
-        private val capturedInput=(input as? DiseaseRiskInputResult.Success)?.input?.let(RiskCapturedInputCodec::encode)
+        val capturedInput=(input as? DiseaseRiskInputResult.Success)?.input?.let(RiskCapturedInputCodec::encode)
         override val inputResult:DiseaseRiskInputResult? get()=capturedInput?.let {
             DiseaseRiskInputResult.Success(RiskCapturedInputCodec.decode(it))
         } ?: unavailableInput
@@ -43,8 +43,29 @@ class RoomDiseaseRiskInputSnapshots internal constructor(
         val end=weather?.lastOrNull()?.timestamp?.also { require(it<=Long.MAX_VALUE-3_600_000L) }?.plus(3_600_000L)
         if(input is DiseaseRiskInputResult.Success) require(start!=null && end!=null && start>=0 && end>start && end<=calculatedAt) { "Risk input weather bounds are invalid." }
         val stamp=RiskInputSourceStamp(sql).capture(vineyardId,blockId,diseaseId,model.modelType,start,end)
-        Ticket(issuer,model.modelType,model.modelVersion,vineyardId,blockId,diseaseId,calculatedAt,loaded,input,start,end,stamp)
+        val owner=sql.statement("SELECT user_id FROM vineyard WHERE vineyard_id=?1") {s ->s.bindLong(1,vineyardId);check(s.step());s.getLong(0).also {check(it>0 && !s.step())}}
+        val successful=(input as? DiseaseRiskInputResult.Success)?.input
+        val consent=successful?.monitoringStartDate?.let {date ->
+            RiskAlertConsentStore().read(sql,com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertConsentScope(owner,vineyardId,blockId,diseaseId,model.modelType,model.modelVersion,date),owner)
+        }
+        val previous=if(consent?.effective==true) sql.statement("SELECT CAST(state_type AS BLOB),CAST(state_payload AS BLOB) FROM disease_risk_model_state WHERE vineyard_id=?1 AND block_id=?2 AND disease_id=?3 AND model_type=?4") {s ->
+            s.bindJournal(arrayOf<Any?>(vineyardId,blockId,diseaseId,model.modelType.name));if(!s.step())null else Pair(s.getBlob(0).decodeToString(throwOnInvalidSequence=true),s.getBlob(1).decodeToString(throwOnInvalidSequence=true)).also {check(!s.step())}
+        } else null
+        Ticket(issuer,model.modelType,model.modelVersion,vineyardId,blockId,diseaseId,calculatedAt,loaded,input,start,end,stamp,owner,consent?.takeIf {it.effective}?.revision,previous?.first,previous?.second)
     }
+    /** Called after the confined reader has closed, while the original session guard is still held. */
+    internal fun automationRow(snapshot:DiseaseRiskInputSnapshot,owner:Long,capturedAt:Long,key:String):List<String?>? {
+        val t=snapshot as? Ticket ?:error("Foreign capture")
+        check(t.issuer===issuer && t.owner==owner)
+        val revision=t.consentRevision ?:return null
+        val body=t.capturedInput ?:return null
+        require(capturedAt>=t.time) {"Capture clock precedes requested calculation."}
+        return listOf(key,owner.toString(),t.vineyard.toString(),t.block.toString(),t.disease.toString(),t.type.name,t.version,
+            RiskAlertConsentPolicy.VERSION,revision.toString(),capturedAt.toString(),t.time.toString(),t.start!!.toString(),t.end!!.toString(),body,t.stamp,t.previousType,t.previousPayload,"1","CAPTURED",null,null)
+    }
+    internal fun completionStore(owner:Long,digest:RiskAlertSha256)=RiskAlertAttemptCompletionStore(object:RiskAlertJournalDatabase {
+        override suspend fun <T> transaction(block:suspend RiskAlertJournalSql.()->T):T=transactions.write {sql ->block(sql)}
+    },{resourceOwner,actor ->resourceOwner==owner && actor==owner},digest,codec)
     override suspend fun commit(snapshot:DiseaseRiskInputSnapshot,evaluation:DiseaseRiskModelEvaluation):Boolean {
         val ticket=snapshot as? Ticket ?: return false
         if(ticket.issuer!==issuer) return false

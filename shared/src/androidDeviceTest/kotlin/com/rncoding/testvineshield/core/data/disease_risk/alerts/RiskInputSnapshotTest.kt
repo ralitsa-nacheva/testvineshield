@@ -111,4 +111,25 @@ class RiskInputSnapshotTest {
  @Test fun retryMetadataLinksOriginalCommittedEvaluation()=runTest { runCheck { retryMetadataLinksOriginalCommittedEvaluation() } }
  @Test fun completionCaptureFailureDoesNotPublishAttempt()=runTest { runCheck { completionCaptureFailureDoesNotPublishAttempt() } }
  @Test fun canonicalIdentityPreservesUnicodeNulAndMissingState()=runTest { runCheck { canonicalIdentityPreservesUnicodeNulAndMissingState() } }
+
+ @Test fun productionBoundCaptureIsDurableBeforeModel()=runTest { runCheck { productionBoundCaptureIsDurableBeforeModel() } }
+ @Test fun productionOffCaptureKeepsOrdinaryRiskBehavior()=runTest { runCheck { productionOffCaptureKeepsOrdinaryRiskBehavior() } }
+ @Test fun productionMissingConsentNeverCreatesAttempt()=runTest { runCheck { productionMissingConsentNeverCreatesAttempt() } }
+ @Test fun productionRevocationInvalidatesWithoutEvaluation()=runTest { runCheck { productionRevocationInvalidatesWithoutEvaluation() } }
+ @Test fun productionSourceChangeInvalidatesWithoutEvaluation()=runTest { runCheck { productionSourceChangeInvalidatesWithoutEvaluation() } }
+ @Test fun productionLogoutCannotCompleteDurableAttempt()=runTest { runCheck { productionLogoutCannotCompleteDurableAttempt() } }
+ @Test fun productionReloginCannotAdoptDurableAttempt()=runTest { runCheck { productionReloginCannotAdoptDurableAttempt() } }
+ @Test fun productionGrantCannotRetrofitOffCapture()=runTest { runCheck { productionGrantCannotRetrofitOffCapture() } }
+ @Test fun productionRejectsUnregisteredSameVersionModel()=runTest { runCheck { productionRejectsUnregisteredSameVersionModel() } }
+ @Test fun productionTypedInputFailureDoesNotInventAttempt()=runTest { runCheck { productionTypedInputFailureDoesNotInventAttempt() } }
+ @Test fun productionFutureCalculationFailsBeforeDurableCapture()=runTest { runCheck { productionFutureCalculationFailsBeforeDurableCapture() } }
+ @Test fun productionDuplicateTicketsShareOneEvaluation()=runTest { runCheck { productionDuplicateTicketsShareOneEvaluation() } }
+ @Test fun productionSingleTicketCannotWriteTwice()=runTest { runCheck { productionSingleTicketCannotWriteTwice() } }
+ @Test fun productionWorkerPermitCannotBeReplacedAfterLogout()=runTest { runCheck { productionWorkerPermitCannotBeReplacedAfterLogout() } }
+ @Test fun productionReceiptFailureRollsBackEverything()=runTest { runCheck { productionReceiptFailureRollsBackEverything() } }
+ @Test fun productionTerminalFailureRollsBackEverything()=runTest { runCheck { productionTerminalFailureRollsBackEverything() } }
+
+ @Test fun productionChangedInputBeforeWriterStopsBeforeModel()=runTest { runCheck { productionChangedInputBeforeWriterStopsBeforeModel() } }
+ @Test fun productionEngineUsesActualRegisteredModelAndAtomicSave()=runTest { runCheck { productionEngineUsesActualRegisteredModelAndAtomicSave() } }
+ @Test fun productionModelFailureLeavesPendingHistoryWithoutFakeResult()=runTest { runCheck { productionModelFailureLeavesPendingHistoryWithoutFakeResult() } }
 }

@@ -5,7 +5,7 @@ import com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertScop
 import kotlinx.serialization.json.*
 
 /** Required OS digest adapter; no weak hash or permissive fallback. This is content identity, not authentication. */
-internal fun interface RiskAlertSha256 { fun digest(bytes:ByteArray):ByteArray }
+fun interface RiskAlertSha256 { fun digest(bytes:ByteArray):ByteArray }
 internal data class RiskAttemptIdentity(val scope:RiskAlertScope,val fingerprint:String,val body:String)
 internal class RiskAttemptIdentityFactory(private val sha256:RiskAlertSha256) {
  fun hash(bytes:ByteArray):String {

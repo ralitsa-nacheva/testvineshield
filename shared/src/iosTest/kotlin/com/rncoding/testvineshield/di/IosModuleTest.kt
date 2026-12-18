@@ -13,6 +13,7 @@ class IosModuleTest {
         val application = koinApplication { modules(iosModule) }
         try {
             val koin = application.koin
+            assertSame(com.rncoding.testvineshield.core.data.disease_risk.alerts.IosRiskAlertSha256, koin.get<com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertSha256>())
             assertSame(koin.get<ForegroundWeatherHistoryRiskScheduler>(), koin.get<WeatherHistoryRiskScheduler>())
             assertSame(koin.get<IosLocalAuthenticator>(), koin.get<LocalAuthenticator>())
         } finally { application.close() }

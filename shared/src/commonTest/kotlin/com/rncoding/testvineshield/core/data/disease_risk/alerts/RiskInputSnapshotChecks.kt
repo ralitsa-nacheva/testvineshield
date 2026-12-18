@@ -18,24 +18,32 @@ import kotlin.test.*
 /** No @Test/native initializer: wrappers own disposable SQLite/Sealite files. Not generated Room. */
 internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private val path:String,private val digest:RiskAlertSha256) {
     private var active:RiskAlertJournalSql?=null
+    private var readerLeases=0
+    private var boundFailureAfter:String?=null
+    private var afterReadersRelease:(()->Unit)?=null
+    private var throwFromModel=false
+    private var modelCalls=0
     private var factoryCalls=0
     private var partial=false
     private var type=DiseaseRiskModelType.DOWNY_MILDEW_SECONDARY
     private var version="DOWNY_SECONDARY_GROWCARE_V5"
     private val model=object : DiseaseRiskModel {
         override val modelType get()=type;override val modelVersion get()=version
-        override fun evaluate(input:DiseaseRiskInput,previousState:DiseaseRiskModelState?,calculatedAt:Long)=evaluation()
+        override fun evaluate(input:DiseaseRiskInput,previousState:DiseaseRiskModelState?,calculatedAt:Long):DiseaseRiskModelEvaluation {
+            modelCalls++;if(throwFromModel)error("controlled model failure");return evaluation()
+        }
     }
     private val tx=object : RiskSnapshotTransactions {
         private suspend fun <T> run(write:Boolean,block:suspend(RiskAlertJournalSql)->T):T = driver.open(path).use { c ->
+            if(write)check(readerLeases==0) {"Writer acquired inside capture reader"} else readerLeases++
             c.execSQL("BEGIN ${if(write) "IMMEDIATE" else "DEFERRED"}")
-            val sql=object : RiskAlertJournalSql { override suspend fun <R> statement(sql:String,block:(SQLiteStatement)->R):R=c.prepare(sql).use(block) }
+            val sql=object : RiskAlertJournalSql { override suspend fun <R> statement(sql:String,block:(SQLiteStatement)->R):R=c.prepare(sql).use(block).also {if(boundFailureAfter!=null && sql.startsWith(boundFailureAfter!!))error("controlled bound completion failure")} }
             active=sql
             try { val value=block(sql);currentCoroutineContext().ensureActive();c.execSQL("COMMIT");value }
             catch(error:Throwable) { try { c.execSQL("ROLLBACK") } catch(rollback:Throwable) { if(rollback!==error) error.addSuppressed(rollback) };throw error }
-            finally { active=null }
+            finally { active=null;if(!write)readerLeases-- }
         }
-        override suspend fun <T> read(block:suspend(RiskAlertJournalSql)->T):T=run(false,block)
+        override suspend fun <T> read(block:suspend(RiskAlertJournalSql)->T):T=run(false,block).also {if(readerLeases==0)afterReadersRelease?.let {action ->afterReadersRelease=null;action()}}
         override suspend fun <T> write(block:suspend(RiskAlertJournalSql)->T):T=run(true,block)
     }
     private val persistence=object : DiseaseRiskPersistence {
@@ -140,35 +148,40 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
             override fun today(timeZoneId:String)=kotlinx.datetime.LocalDate(2026,12,16)
         },settings)
     }
-    suspend fun activeSessionOwnerCommitsActualWriter() {val sessions=sessionManager();val s=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions);assertTrue(s.commit(capture(s),evaluation()));assertEquals(1L,count())}
-    suspend fun logoutAfterCapturePreventsActualWriter() {val sessions=sessionManager();val s=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions);val t=capture(s);sessions.clearSession();assertFalse(s.commit(t,evaluation()));assertEquals(0L,count())}
-    suspend fun reloginSameAccountDoesNotReviveCapturedRisk() {val sessions=sessionManager();val s=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions);val t=capture(s);sessions.clearSession();sessions.createSession(1);assertFalse(s.commit(t,evaluation()));assertEquals(0L,count())}
-    suspend fun loggedOutCaptureStopsBeforeFactory() {sessionRecord=null;val s=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessionManager());assertFails {capture(s)};assertEquals(0,factoryCalls);assertEquals(0L,count())}
-    suspend fun wrongSessionOwnerStopsBeforeFactory() {sessionRecord=sessionRecord!!.copy(userId=9);val s=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessionManager());assertFails {capture(s)};assertEquals(0,factoryCalls);assertEquals(0L,count())}
-    suspend fun genuineActivityRetainsCapturedRiskAuthority() {val sessions=sessionManager();val s=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions);val t=capture(s);sessions.recordActivity(100);assertTrue(s.commit(t,evaluation()));assertEquals(1L,count())}
+    private val automationClock=object:AppClock {
+        override fun nowMillis()=86_400_010L
+        override fun today(timeZoneId:String)=kotlinx.datetime.LocalDate(1970,1,2)
+    }
+    private fun bound(sessions:SessionManager)=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions,DiseaseRiskModelRegistry(listOf(model)),automationClock,digest)
+    suspend fun activeSessionOwnerCommitsActualWriter() {val sessions=sessionManager();val s=bound(sessions);assertTrue(s.commit(capture(s),evaluation()));assertEquals(1L,count())}
+    suspend fun logoutAfterCapturePreventsActualWriter() {val sessions=sessionManager();val s=bound(sessions);val t=capture(s);sessions.clearSession();assertFalse(s.commit(t,evaluation()));assertEquals(0L,count())}
+    suspend fun reloginSameAccountDoesNotReviveCapturedRisk() {val sessions=sessionManager();val s=bound(sessions);val t=capture(s);sessions.clearSession();sessions.createSession(1);assertFalse(s.commit(t,evaluation()));assertEquals(0L,count())}
+    suspend fun loggedOutCaptureStopsBeforeFactory() {sessionRecord=null;val s=bound(sessionManager());assertFails {capture(s)};assertEquals(0,factoryCalls);assertEquals(0L,count())}
+    suspend fun wrongSessionOwnerStopsBeforeFactory() {sessionRecord=sessionRecord!!.copy(userId=9);val s=bound(sessionManager());assertFails {capture(s)};assertEquals(0,factoryCalls);assertEquals(0L,count())}
+    suspend fun genuineActivityRetainsCapturedRiskAuthority() {val sessions=sessionManager();val s=bound(sessions);val t=capture(s);sessions.recordActivity(100);assertTrue(s.commit(t,evaluation()));assertEquals(1L,count())}
 
     suspend fun inheritedOriginalPermitCommitsActualWriter() {
         val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data
-        val service=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions)
+        val service=bound(sessions)
         val ticket=withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)) {capture(service)}
         assertTrue(service.commit(ticket,evaluation()));assertEquals(1L,count())
     }
     suspend fun inheritedRevokedPermitCannotAcquireFreshAuthority() {
         val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data
         sessions.clearSession();sessions.createSession(1)
-        val service=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions)
+        val service=bound(sessions)
         assertFails {withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)) {capture(service)}}
         assertEquals(0,factoryCalls);assertEquals(0L,count())
     }
     suspend fun inheritedForeignIssuerCannotFallBackToCurrentSession() {
         val sessions=sessionManager();val foreign=sessionManager();val permit=(foreign.issueOperationPermit(1) as AppResult.Success).data
-        val service=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions)
+        val service=bound(sessions)
         assertFails {withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)) {capture(service)}}
         assertEquals(0,factoryCalls);assertEquals(0L,count())
     }
     suspend fun inheritedPermitCannotCrossVineyardScope() {
         val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data
-        val service=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions)
+        val service=bound(sessions)
         assertFails {withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,20)) {capture(service)}}
         assertEquals(0,factoryCalls);assertEquals(0L,count())
     }
@@ -179,7 +192,7 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
         })
         val authorized=assertIs<com.rncoding.testvineshield.core.domain.usecases.weather.WeatherHistoryWorkAuthorization.Authorized>(authorizer(1,2))
         sessions.clearSession();sessions.createSession(1)
-        val service=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions)
+        val service=bound(sessions)
         assertFails {withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(authorized.permit,authorized.location.vineyardId)) {capture(service)}}
         assertEquals(0,factoryCalls);assertEquals(0L,count())
     }
@@ -190,13 +203,13 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
         })
         assertIs<com.rncoding.testvineshield.core.domain.usecases.weather.WeatherHistoryWorkAuthorization.NotAuthorized>(authorizer(9,2));assertFalse(lookedUp)
         val authorized=assertIs<com.rncoding.testvineshield.core.domain.usecases.weather.WeatherHistoryWorkAuthorization.Authorized>(authorizer(1,2))
-        val service=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions)
+        val service=bound(sessions)
         withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(authorized.permit,2)) {assertTrue(service.commit(capture(service),evaluation()))}
         assertTrue(lookedUp);assertEquals(1L,count())
     }
 
     private suspend fun foregroundExecution(logoutDuringRefresh:Boolean) {
-        val sessions=sessionManager();val service=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions)
+        val sessions=sessionManager();val service=bound(sessions)
         var received:com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext?=null
         val weather=object : com.rncoding.testvineshield.core.domain.repository.WeatherHistoryRepository {
             override fun observeLatestVineyardWeather(vineyardId:Long)=kotlinx.coroutines.flow.emptyFlow<com.rncoding.testvineshield.core.domain.datamodels.WeatherHistoryDomainModel?>()
@@ -400,5 +413,54 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
         consent(true);val row=attemptRow().toMutableList().also {it[14]=it[14]+"\u0000Лоза🌱"};val f=RiskAttemptIdentityFactory(digest);val a=f.create(row,"generation-1")
         assertTrue(a.body.contains("\\u0000"));assertEquals(a,f.create(row.toList(),"generation-1"))
         val state=row.toMutableList().also {it[15]="state";it[16]="null"};assertNotEquals(a.fingerprint,f.create(state,"generation-1").fingerprint)
+    }
+
+    private suspend fun boundAttemptRows()=tx.read {captureRiskAttemptHistory(it,1,100,4194304).map {capsule ->RiskAttemptHistoryCodec.cells(capsule.body)}}
+    suspend fun productionBoundCaptureIsDurableBeforeModel() {
+        consent(true);val service=bound(sessionManager());val ticket=capture(service);assertEquals(0,readerLeases);assertNoCompletionWrites()
+        assertEquals("CAPTURED",boundAttemptRows().single()[18]);assertEquals("86400010",boundAttemptRows().single()[9]);assertEquals("1",boundAttemptRows().single()[1])
+        assertTrue(service.commit(ticket,evaluation()));assertEquals("COMMITTED",boundAttemptRows().single()[18]);assertEquals(1L,tableCount("risk_alert_receipt"));assertEquals(1L,tableCount("risk_alert_episode"));assertEquals(1L,count())
+    }
+    suspend fun productionOffCaptureKeepsOrdinaryRiskBehavior() {consent(false);val service=bound(sessionManager());val ticket=capture(service);assertEquals(0L,attempts());assertTrue(service.commit(ticket,evaluation()));assertEquals(1L,count());assertEquals(0L,tableCount("risk_alert_stream"))}
+    suspend fun productionMissingConsentNeverCreatesAttempt() {val service=bound(sessionManager());assertTrue(service.commit(capture(service),evaluation()));assertEquals(0L,attempts());assertEquals(0L,tableCount("risk_alert_receipt"))}
+    suspend fun productionRevocationInvalidatesWithoutEvaluation() {consent(true);val service=bound(sessionManager());val ticket=capture(service);consent(false,1);assertFalse(service.commit(ticket,evaluation()));assertNoCompletionWrites();assertEquals("INVALIDATED",boundAttemptRows().single()[18])}
+    suspend fun productionSourceChangeInvalidatesWithoutEvaluation() {consent(true);val service=bound(sessionManager());val ticket=capture(service);mutate("UPDATE weather_history SET temperature_2m=21 WHERE weather_id=1");assertFalse(service.commit(ticket,evaluation()));assertNoCompletionWrites();assertEquals("INVALIDATED",boundAttemptRows().single()[18])}
+    suspend fun productionLogoutCannotCompleteDurableAttempt() {consent(true);val sessions=sessionManager();val service=bound(sessions);val ticket=capture(service);sessions.clearSession();assertFalse(service.commit(ticket,evaluation()));assertNoCompletionWrites();assertEquals("CAPTURED",boundAttemptRows().single()[18])}
+    suspend fun productionReloginCannotAdoptDurableAttempt() {consent(true);val sessions=sessionManager();val service=bound(sessions);val ticket=capture(service);sessions.clearSession();sessions.createSession(1);assertFalse(service.commit(ticket,evaluation()));assertNoCompletionWrites();assertEquals("CAPTURED",boundAttemptRows().single()[18])}
+    suspend fun productionGrantCannotRetrofitOffCapture() {val service=bound(sessionManager());val ticket=capture(service);consent(true);assertFalse(service.commit(ticket,evaluation()));assertEquals(0L,attempts());assertNoCompletionWrites()}
+    suspend fun productionRejectsUnregisteredSameVersionModel() {
+        val service=bound(sessionManager());val substitute=object:DiseaseRiskModel {override val modelType=type;override val modelVersion=version;override fun evaluate(input:DiseaseRiskInput,previousState:DiseaseRiskModelState?,calculatedAt:Long)=evaluation()}
+        assertFailsWith<IllegalStateException>{service.capture(substitute,2,3,4,86400001)};assertEquals(0,factoryCalls);assertEquals(0L,attempts())
+    }
+    suspend fun productionTypedInputFailureDoesNotInventAttempt() {consent(true);partial=true;val service=bound(sessionManager());val ticket=capture(service);assertIs<DiseaseRiskInputResult.InsufficientWeather>(ticket.inputResult);assertFalse(service.commit(ticket,evaluation()));assertNoCompletionWrites();assertEquals(0L,attempts())}
+    suspend fun productionFutureCalculationFailsBeforeDurableCapture() {consent(true);val service=bound(sessionManager());assertFailsWith<IllegalArgumentException>{service.capture(model,2,3,4,86400020)};assertNoCompletionWrites();assertEquals(0L,attempts())}
+    suspend fun productionDuplicateTicketsShareOneEvaluation() {consent(true);val service=bound(sessionManager());val a=capture(service);val b=capture(service);assertTrue(service.commit(a,evaluation()));assertTrue(service.commit(b,evaluation()));assertEquals(1L,count());assertEquals(1L,tableCount("risk_alert_receipt"));assertEquals(listOf("COMMITTED","COMMITTED"),boundAttemptRows().map {it[18]})}
+    suspend fun productionSingleTicketCannotWriteTwice() {consent(true);val service=bound(sessionManager());val t=capture(service);assertTrue(service.commit(t,evaluation()));assertFalse(service.commit(t,evaluation()));assertEquals(1L,count())}
+    suspend fun productionWorkerPermitCannotBeReplacedAfterLogout() {
+        consent(true);val sessions=sessionManager();val permit=assertIs<AppResult.Success<com.rncoding.testvineshield.core.domain.security.SessionOperationPermit>>(sessions.issueOperationPermit(1)).data
+        val service=bound(sessions);val ticket=withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)) {capture(service)}
+        sessions.clearSession();sessions.createSession(1);assertFalse(service.commit(ticket,evaluation()));assertNoCompletionWrites();assertEquals("CAPTURED",boundAttemptRows().single()[18])
+    }
+    suspend fun productionReceiptFailureRollsBackEverything() {
+        consent(true);val service=bound(sessionManager());val t=capture(service);boundFailureAfter="INSERT INTO risk_alert_receipt"
+        assertFailsWith<IllegalStateException>{service.commit(t,evaluation())};assertNoCompletionWrites();assertEquals("CAPTURED",boundAttemptRows().single()[18]);assertFalse(service.commit(t,evaluation()))
+    }
+    suspend fun productionTerminalFailureRollsBackEverything() {
+        consent(true);val service=bound(sessionManager());val t=capture(service);boundFailureAfter="UPDATE risk_alert_attempt SET revision=2"
+        assertFailsWith<IllegalStateException>{service.commit(t,evaluation())};assertNoCompletionWrites();assertEquals("CAPTURED",boundAttemptRows().single()[18])
+    }
+
+    suspend fun productionChangedInputBeforeWriterStopsBeforeModel() {
+        consent(true);val service=bound(sessionManager());afterReadersRelease={mutate("UPDATE weather_history SET temperature_2m=21 WHERE weather_id=1")}
+        val engine=com.rncoding.testvineshield.core.data.disease_risk.DiseaseRiskEngineImpl(DiseaseRiskModelRegistry(listOf(model)),service,DiseaseRiskEvaluationCoordinator())
+        assertIs<DiseaseRiskEngineResult.Failure>(engine.evaluate(type,4,2,3,86400001));assertEquals(0,modelCalls);assertEquals(0L,attempts());assertNoCompletionWrites()
+    }
+    suspend fun productionEngineUsesActualRegisteredModelAndAtomicSave() {
+        consent(true);val service=bound(sessionManager());val engine=com.rncoding.testvineshield.core.data.disease_risk.DiseaseRiskEngineImpl(DiseaseRiskModelRegistry(listOf(model)),service,DiseaseRiskEvaluationCoordinator())
+        assertIs<DiseaseRiskEngineResult.Success>(engine.evaluate(type,4,2,3,86400001));assertEquals(1,modelCalls);assertEquals("COMMITTED",boundAttemptRows().single()[18]);assertEquals(1L,tableCount("risk_alert_receipt"))
+    }
+    suspend fun productionModelFailureLeavesPendingHistoryWithoutFakeResult() {
+        consent(true);throwFromModel=true;val service=bound(sessionManager());val engine=com.rncoding.testvineshield.core.data.disease_risk.DiseaseRiskEngineImpl(DiseaseRiskModelRegistry(listOf(model)),service,DiseaseRiskEvaluationCoordinator())
+        assertIs<DiseaseRiskEngineResult.Failure>(engine.evaluate(type,4,2,3,86400001));assertEquals(1,modelCalls);assertEquals("CAPTURED",boundAttemptRows().single()[18]);assertNoCompletionWrites()
     }
 }

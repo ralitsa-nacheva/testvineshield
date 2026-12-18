@@ -25,6 +25,7 @@ import org.koin.dsl.module
 
 val androidModule =
     module {
+        single<com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertSha256> { com.rncoding.testvineshield.core.data.disease_risk.alerts.AndroidRiskAlertSha256 }
 
         /*
          * Database

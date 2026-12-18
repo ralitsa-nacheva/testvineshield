@@ -66,8 +66,8 @@ class RoomRiskInputSnapshotIntegrationTest {
                     DefaultDiseaseRiskVineyardContextProvider(database.vineyardDao()),DefaultDiseaseRiskWeatherWindowPolicy(),weather,
                     DefaultDiseaseRiskHostContextProvider(database.blockDao(),database.diseaseOccurrenceDao()))
                 val sessions=com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(owner)
-                val snapshots=SessionBoundDiseaseRiskInputSnapshots(database,RoomDiseaseRiskInputSnapshots(database,factory,persistence,codec),sessions)
                 val model=PowderyMildewUcDavisDiseaseRiskModel()
+                val snapshots=SessionBoundDiseaseRiskInputSnapshots(database,RoomDiseaseRiskInputSnapshots(database,factory,persistence,codec),sessions,DiseaseRiskModelRegistry(listOf(model)),com.rncoding.testvineshield.core.data.time.SystemAppClock(),AndroidRiskAlertSha256)
                 coroutineScope {
                     val original=(sessions.issueOperationPermit(owner) as com.rncoding.testvineshield.core.domain.error.Result.Success).data
                     val pending=async(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(original,100)) { snapshots.capture(model,100,100,100,time) }
@@ -82,10 +82,16 @@ class RoomRiskInputSnapshotIntegrationTest {
                         assertFalse(snapshots.commit(capture,evaluation))
                         database.useReaderConnection { sql -> sql.usePrepared("SELECT count(*) FROM disease_risk_evaluation") { check(it.step());assertEquals(1L,it.getLong(0)) } }
                         pause=false
+                        RoomRiskSnapshotTransactions(database).write {sql ->
+                            val startDate=sql.statement("SELECT monitoring_start_date FROM disease_risk_monitoring_configuration WHERE vineyard_id=100 AND block_id=100 AND disease_id=100 AND model_type='POWDERY_MILDEW_UC_DAVIS'") {row ->check(row.step());LocalDate.parse(row.getText(0))}
+                            RiskAlertConsentStore().decide(sql,com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertConsentScope(owner,100,100,100,model.modelType,model.modelVersion,startDate),owner,0,true,time)
+                        }
                         val fresh=snapshots.capture(model,100,100,100,time)
                         val freshInput=assertIs<DiseaseRiskInputResult.Success>(fresh.inputResult).input
                         assertEquals(25.0,freshInput.hourlyWeather.first().temperatureCelsius)
+                        database.useReaderConnection {sql ->sql.usePrepared("SELECT outcome FROM risk_alert_attempt") {row ->check(row.step());assertEquals("CAPTURED",row.getText(0));assertFalse(row.step())}}
                         assertTrue(snapshots.commit(fresh,model.evaluate(freshInput,null,time)))
+                        database.useReaderConnection {sql ->sql.usePrepared("SELECT a.outcome,a.evaluation_id,r.evaluation_id FROM risk_alert_attempt a JOIN risk_alert_receipt r ON r.evaluation_id=a.evaluation_id") {row ->check(row.step());assertEquals("COMMITTED",row.getText(0));assertEquals(row.getLong(1),row.getLong(2));assertFalse(row.step())}}
                         val beforeLogout=snapshots.capture(model,100,100,100,time)
                         sessions.clearSession()
                         assertFalse(snapshots.commit(beforeLogout,model.evaluate(freshInput,null,time)))
