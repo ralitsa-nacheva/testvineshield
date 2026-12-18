@@ -107,7 +107,7 @@ class BackupSnapshotRepositoryImpl internal constructor(
                     }
                 }
                 tables=tables.map { if(it.name=="risk_alert_archive") captured else it }
-                OwnedBackupSnapshot(payloadVersion = 6, sourceRoomVersion = version.toInt(), sourceOwnerId = ownerId,
+                OwnedBackupSnapshot(payloadVersion = 7, sourceRoomVersion = version.toInt(), sourceOwnerId = ownerId,
                     capturedAtMillis = capturedAtMillis, tables = tables)
             }
         }

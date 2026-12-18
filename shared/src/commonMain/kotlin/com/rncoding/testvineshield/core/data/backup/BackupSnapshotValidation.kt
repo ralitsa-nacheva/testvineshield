@@ -20,7 +20,8 @@ internal object BackupSnapshotValidation {
             snapshot.payloadVersion == 3 && snapshot.sourceRoomVersion == 15 -> LegacyBackupTablePolicyV3.tables
             snapshot.payloadVersion == 4 && snapshot.sourceRoomVersion == 16 -> LegacyBackupTablePolicyV4.tables
             snapshot.payloadVersion == 5 && snapshot.sourceRoomVersion == 17 -> LegacyBackupTablePolicyV5.tables
-            snapshot.payloadVersion == 6 && snapshot.sourceRoomVersion == 18 -> BackupTablePolicy.tables
+            snapshot.payloadVersion == 6 && snapshot.sourceRoomVersion == 18 -> LegacyBackupTablePolicyV6.tables
+            snapshot.payloadVersion == 7 && snapshot.sourceRoomVersion == 19 -> BackupTablePolicy.tables
             else -> { valid(false); emptyList() }
         }
         valid(snapshot.sourceOwnerId > 0)
@@ -88,7 +89,7 @@ internal object BackupSnapshotValidation {
             checkCancellation()
             val body=(row["journal_payload"] as? BackupValue.Text)?.value
             valid(body!=null)
-            val kinds=if(snapshot.payloadVersion==4) setOf(com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.JOURNAL) else if(snapshot.payloadVersion==5) setOf(com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.JOURNAL,com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.CONSENT) else com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.entries.toSet()
+            val kinds=if(snapshot.payloadVersion==4) setOf(com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.JOURNAL) else if(snapshot.payloadVersion==5) setOf(com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.JOURNAL,com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.CONSENT) else if(snapshot.payloadVersion==6) com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.entries.toSet()-com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.INPUT_FAILURE else com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.entries.toSet()
             val origin=com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryCodec.validate(checkNotNull(body),kinds)
             val previous=archiveBodies.put(origin.ownerId to origin.key,body)
             valid(previous==null || previous==body)

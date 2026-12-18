@@ -114,7 +114,7 @@ class WorkspaceCatalogueMigrationTest {
             database.close()
             raw(name) { connection ->
                 assertEquals(before,rows(connection,fields))
-                connection.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(18L,it.getLong(0)) }
+                connection.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(19L,it.getLong(0)) }
             }
         } finally { database.close(); context.deleteDatabase(name) }
     }

@@ -76,7 +76,7 @@ class BackupRestoreIntegrationTest {
             val values:List<Any?> =row.mapIndexed {i,v ->if(v==null)null else if(i in RiskAttemptHistoryCodec.numeric)v.toLong() else v};s.bindJournal(values.toTypedArray());check(!s.step())
         }}
         snapshot=assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(source,100)).data
-        assertEquals(6,snapshot.payloadVersion);assertEquals(18,snapshot.sourceRoomVersion)
+        assertEquals(7,snapshot.payloadVersion);assertEquals(19,snapshot.sourceRoomVersion)
         assertIs<Result.Success<BackupImportOutcome>>(engine.commit(stage()))
         assertEquals(0L,scalar("SELECT count(*) FROM risk_alert_attempt WHERE owner_id=$owner"))
         assertEquals(0L,scalar("SELECT count(*) FROM risk_alert_consent WHERE owner_id=$owner"))
@@ -96,7 +96,7 @@ class BackupRestoreIntegrationTest {
             assertEquals(ConsentWriteOutcome.APPLIED,RiskAlertConsentStore().decide(sql,scope,source,0,true,99).outcome)
         } }
         snapshot=assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(source,100)).data
-        assertEquals(6,snapshot.payloadVersion);assertEquals(18,snapshot.sourceRoomVersion)
+        assertEquals(7,snapshot.payloadVersion);assertEquals(19,snapshot.sourceRoomVersion)
         val archive=snapshot.tables.single {it.name=="risk_alert_archive"}
         val body=(archive.rows.single { (it[7] as BackupValue.Text).value.contains("CONSENT_HISTORY") }[7] as BackupValue.Text).value
         assertIs<Result.Success<BackupImportOutcome>>(engine.commit(stage()))
@@ -243,4 +243,22 @@ class BackupRestoreIntegrationTest {
     }
 
     private suspend fun fixture(source: Long) = seedProtectedRestoreGraph(db,source)
+    @Test fun failedInputHistoryRestoresAsArchiveWithoutLiveReceipt():Unit=runBlocking {
+        val source=snapshot.sourceOwnerId
+        val ids=db.useReaderConnection {c ->c.usePrepared("SELECT vineyard_id,block_id,disease_id,model_type FROM disease_risk_monitoring_configuration LIMIT 1") {check(it.step());listOf(it.getLong(0).toString(),it.getLong(1).toString(),it.getLong(2).toString(),it.getText(3))}}
+        val row=listOf("00000000-0000-0000-0000-000000000001",source.toString(),ids[0],ids[1],ids[2],ids[3],"fixture-model","risk-alert-consent-v1","98","99","STAGE_UNAVAILABLE",null,null,"risk-input-source-v2;historical-fixture",null,null,source.toString(),"PROTECTED")
+        val body=RiskInputFailureHistoryCodec.encode(row)
+        RoomRiskSnapshotTransactions(db).write {RiskInputFailureStore.insert(it,row)}
+        snapshot=assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(source,100)).data
+        assertEquals(7,snapshot.payloadVersion);assertEquals(19,snapshot.sourceRoomVersion)
+        assertIs<Result.Success<BackupImportOutcome>>(engine.commit(stage()))
+        assertEquals(1L,scalar("SELECT count(*) FROM risk_input_failure WHERE owner_id=$source"))
+        assertEquals(0L,scalar("SELECT count(*) FROM risk_input_failure WHERE owner_id=$owner"))
+        assertEquals(0L,scalar("SELECT count(*) FROM risk_alert_attempt WHERE owner_id=$owner"))
+        assertEquals(0L,scalar("SELECT count(*) FROM risk_alert_consent WHERE owner_id=$owner"))
+        val destination=assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(owner,101)).data
+        assertTrue(destination.tables.single {it.name=="risk_alert_archive"}.rows.any {(it[7] as BackupValue.Text).value==body})
+        assertEquals(source,RiskInputFailureHistoryCodec.validate(body).ownerId)
+    }
+
 }

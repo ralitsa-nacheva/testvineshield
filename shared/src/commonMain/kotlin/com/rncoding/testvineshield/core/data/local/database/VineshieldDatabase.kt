@@ -66,15 +66,16 @@ import com.rncoding.testvineshield.core.data.local.database.entities.RiskAlertAr
 import com.rncoding.testvineshield.core.data.local.database.entities.RiskAlertConsentEntity
 import com.rncoding.testvineshield.core.data.local.database.entities.RiskAlertConsentAuditEntity
 
+import com.rncoding.testvineshield.core.data.local.database.entities.RiskInputFailureEntity
 import com.rncoding.testvineshield.core.data.local.database.entities.RiskAlertAttemptEntity
 
-@Database(entities = [RiskAlertAttemptEntity::class, RiskAlertConsentEntity::class, RiskAlertConsentAuditEntity::class, RiskAlertStreamEntity::class, RiskAlertReceiptEntity::class, RiskAlertEpisodeEntity::class, RiskAlertAuditEntity::class, RiskAlertArchiveEntity::class, WorkspaceEntity::class, BlockStageObservationEntity::class, ActivityEntity::class, BlockEntity::class, DiseaseAlertEntity::class,
+@Database(entities = [RiskAlertAttemptEntity::class, RiskInputFailureEntity::class, RiskAlertConsentEntity::class, RiskAlertConsentAuditEntity::class, RiskAlertStreamEntity::class, RiskAlertReceiptEntity::class, RiskAlertEpisodeEntity::class, RiskAlertAuditEntity::class, RiskAlertArchiveEntity::class, WorkspaceEntity::class, BlockStageObservationEntity::class, ActivityEntity::class, BlockEntity::class, DiseaseAlertEntity::class,
     DiseaseEntity::class, DiseaseOccurrenceEntity::class, DiseaseRiskMonitoringConfigurationEntity::class,
     DiseaseRiskEvaluationEntity::class, DiseaseRiskModelStateEntity::class, DiseaseSymptomCrossRef::class,
     HarvestEntity::class, ObservedSymptomEntity::class, OccurrenceActivityCrossRef::class,
     OccurrenceSymptomCrossRef::class, SecuritySettingsEntity::class, SymptomEntity::class, UserEntity::class,
     VineyardEntity::class, WeatherCalculationEntity::class, WeatherHistoryEntity::class, WeatherForecastEntity::class, SprayApplicationEntity::class, SprayProductEntity::class, WeatherSourceEntity::class, WeatherHistorySourceEntity::class, WeatherCacheStatusEntity::class, WeatherHistoryArchiveEntity::class],
-    version = 18)
+    version = 19)
 @TypeConverters(LocalDateRoomConverters::class, DomainEnumRoomConverters::class, MeasurementUnitRoomConverters::class)
 @ConstructedBy(VineshieldConstructor::class)
 

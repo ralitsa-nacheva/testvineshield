@@ -25,8 +25,11 @@ class Contracts(unittest.TestCase):
   reviewed_p10b3b2h={'data/backup/BackupImportValidation.kt': '0cdf5723d1be2bb73ed16bb59512af843218d8c964cdc930dcd8d1e570397064', 'data/backup/BackupTablePolicy.kt': '03595a3f23f3c1729d84fe5926b9983ce6fd83c7647a0f45867d2b2976626297', 'data/local/database/VineshieldDatabase.kt': 'a7ee9de7d0ada761c3a2d9a1232a47b418a2366531a7610cb09e4ea8502155a5'}
   # M reviewed schema18 entity/exclusion and frozen payload5 kind gate.
   reviewed_p10b3b2m={'data/backup/BackupTablePolicy.kt': '4d57975afef4c16b3aeeeff983b2b5fe5898645fb2824edfde6c6aee25ff8d84', 'data/local/database/VineshieldDatabase.kt': '4cbd12c69944c9af2ad88dce8e377bce35a8e1f23c26bc4adb2accdfb4ff2747', 'data/backup/BackupImportValidation.kt': '5ee63cbaaceee77a17ed263125f0ac4a568eb1f530457029bd746eea3d6f5c51'}
+  # R reviewed payload6 kind gate, live failure exclusion and additive schema19 entity.
+  reviewed_p10b3b2r={'data/backup/BackupImportValidation.kt': 'e0a8fa6c2316342f2af29c37886dd9b9bd98f96d2bbcf24c7e9c9a1594cc694f', 'data/backup/BackupTablePolicy.kt': '021f9285e62c3f30caf628b33e904d8a68b1f5a3d54cad63e92c4bdae0609046', 'data/local/database/VineshieldDatabase.kt': '00991aab558f8ac52cd970d69b73a87d2ff90b9f1c73cb723d63c60c7a4801c4'}
   for relative,digest in expected_hashes.items():
    accepted={digest}
+   if relative in reviewed_p10b3b2r: accepted.add(reviewed_p10b3b2r[relative])
    if relative in reviewed_p10b3b2m: accepted.add(reviewed_p10b3b2m[relative])
    if relative in reviewed_p10b3b2h: accepted.add(reviewed_p10b3b2h[relative])
    if relative in reviewed_p10b2b: accepted.add(reviewed_p10b2b[relative])

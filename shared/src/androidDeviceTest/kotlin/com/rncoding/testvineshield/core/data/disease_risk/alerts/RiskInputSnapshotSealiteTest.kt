@@ -182,4 +182,17 @@ class RiskInputSnapshotSealiteTest {
  @Test fun inputGapNegativeCursorAlsoReportsUncertaintyWithoutEpisode()=runTest { runCheck { inputGapNegativeCursorAlsoReportsUncertaintyWithoutEpisode() } }
  @Test fun inputGapCancellationAfterAuditRollsBackPendingAndCursor()=runTest { runCheck { inputGapCancellationAfterAuditRollsBackPendingAndCursor() } }
  @Test fun inputGapPendingBudgetRejectsWithoutPartialInvalidation()=runTest { runCheck { inputGapPendingBudgetRejectsWithoutPartialInvalidation() } }
+ @Test fun failureOnlyCapturePersistsWithoutConsentOrStream()=runTest { runCheck { failureOnlyCapturePersistsWithoutConsentOrStream() } }
+ @Test fun failureUnknownWindowRemainsNull()=runTest { runCheck { failureUnknownWindowRemainsNull() } }
+ @Test fun failureRepeatedAttemptsHaveDistinctReceipts()=runTest { runCheck { failureRepeatedAttemptsHaveDistinctReceipts() } }
+ @Test fun failureStaleSourceIsRecordedWithoutInvalidation()=runTest { runCheck { failureStaleSourceIsRecordedWithoutInvalidation() } }
+ @Test fun failureStaleCursorIsRecordedWithoutInvalidation()=runTest { runCheck { failureStaleCursorIsRecordedWithoutInvalidation() } }
+ @Test fun failureInsertFaultRollsBackGapAndPending()=runTest { runCheck { failureInsertFaultRollsBackGapAndPending() } }
+ @Test fun failureInsertCancellationRollsBackEverything()=runTest { runCheck { failureInsertCancellationRollsBackEverything() } }
+ @Test fun failureDoesNotPersistFreeFormMessage()=runTest { runCheck { failureDoesNotPersistFreeFormMessage() } }
+ @Test fun failureNoNewWeatherHasNoReceipt()=runTest { runCheck { failureNoNewWeatherHasNoReceipt() } }
+ @Test fun failureLogoutCannotCreateReceipt()=runTest { runCheck { failureLogoutCannotCreateReceipt() } }
+ @Test fun failureHistoryIsOwnerFilteredAndInert()=runTest { runCheck { failureHistoryIsOwnerFilteredAndInert() } }
+ @Test fun failureDuplicateKeyIsIdempotentButConflictingBodyFails()=runTest { runCheck { failureDuplicateKeyIsIdempotentButConflictingBodyFails() } }
+ @Test fun failureHistoryBudgetRejectsBeforeReturningPartialRows()=runTest { runCheck { failureHistoryBudgetRejectsBeforeReturningPartialRows() } }
 }

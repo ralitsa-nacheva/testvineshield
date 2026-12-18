@@ -42,7 +42,7 @@ def entity_names():
 
 def run():
     specs = policy()
-    assert entity_names() == {s['name'] for s in specs} | {'user', 'security_settings', 'risk_alert_stream', 'risk_alert_receipt', 'risk_alert_episode', 'risk_alert_audit', 'risk_alert_consent', 'risk_alert_consent_audit', 'risk_alert_attempt'}
+    assert entity_names() == {s['name'] for s in specs} | {'user', 'security_settings', 'risk_alert_stream', 'risk_alert_receipt', 'risk_alert_episode', 'risk_alert_audit', 'risk_alert_consent', 'risk_alert_consent_audit', 'risk_alert_attempt', 'risk_input_failure'}
     # Minimal source tables with every selected column; full runtime schema is checked by Room tests.
     with sqlite3.connect(':memory:') as db:
         for spec in specs:

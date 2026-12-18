@@ -1,6 +1,7 @@
 package com.rncoding.testvineshield.core.data.backup
 
 import com.rncoding.testvineshield.core.data.disease_risk.alerts.captureRiskAttemptHistory
+import com.rncoding.testvineshield.core.data.disease_risk.alerts.captureRiskInputFailureHistory
 import androidx.room.PooledConnection
 import com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertJournalSql
 import com.rncoding.testvineshield.core.data.disease_risk.alerts.captureRiskConsentHistory
@@ -68,8 +69,20 @@ internal suspend fun captureAlertHistory(connection: PooledConnection, ownerId: 
     },ownerId,minOf(100_000,remainingRows-added.size-consentRows.size),remainingBytes-encodedBytes)
     val attemptRows=attempts.map {capsule ->
         val origin=capsule.origin;check(id<Long.MAX_VALUE);id++
+        encodedBytes+=capsule.body.encodeToByteArray(throwOnInvalidSequence=true).size+origin.key.encodeToByteArray(throwOnInvalidSequence=true).size
+        check(encodedBytes<=remainingBytes)
         listOf(BackupValue.Integer(id),BackupValue.Integer(origin.vineyardId),BackupValue.Integer(origin.blockId),
             BackupValue.Integer(origin.diseaseId),BackupValue.Integer(origin.ownerId),BackupValue.Text(origin.key),BackupValue.Integer(capturedAt),BackupValue.Text(capsule.body))
     }
-    return existing.copy(rows=existing.rows+added+consentRows+attemptRows)
+    val failures=captureRiskInputFailureHistory(object:RiskAlertJournalSql {
+        override suspend fun <T> statement(sql:String,block:(androidx.sqlite.SQLiteStatement)->T):T = connection.usePrepared(sql,block)
+    },ownerId,minOf(100_000,remainingRows-added.size-consentRows.size-attemptRows.size),remainingBytes-encodedBytes)
+    val failureRows=failures.map {capsule ->
+        val origin=capsule.origin;check(id<Long.MAX_VALUE);id++
+        encodedBytes+=capsule.body.encodeToByteArray(throwOnInvalidSequence=true).size+origin.key.encodeToByteArray(throwOnInvalidSequence=true).size
+        check(encodedBytes<=remainingBytes)
+        listOf(BackupValue.Integer(id),BackupValue.Integer(origin.vineyardId),BackupValue.Integer(origin.blockId),
+            BackupValue.Integer(origin.diseaseId),BackupValue.Integer(origin.ownerId),BackupValue.Text(origin.key),BackupValue.Integer(capturedAt),BackupValue.Text(capsule.body))
+    }
+    return existing.copy(rows=existing.rows+added+consentRows+attemptRows+failureRows)
 }

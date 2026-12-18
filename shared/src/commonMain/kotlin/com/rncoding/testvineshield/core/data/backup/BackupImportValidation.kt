@@ -108,7 +108,7 @@ internal object BackupImportValidation {
         if (table in setOf("vineyard", "block", "disease", "symptom")) importCheck(row.text("name").isNotBlank())
         when (table) {
             "risk_alert_archive" -> {
-                val kinds=if(payloadVersion==4) setOf(com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.JOURNAL) else if(payloadVersion==5) setOf(com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.JOURNAL,com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.CONSENT) else com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.entries.toSet()
+                val kinds=if(payloadVersion==4) setOf(com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.JOURNAL) else if(payloadVersion==5) setOf(com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.JOURNAL,com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.CONSENT) else if(payloadVersion==6) com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.entries.toSet()-com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.INPUT_FAILURE else com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryKind.entries.toSet()
                 val origin=com.rncoding.testvineshield.core.data.disease_risk.alerts.InertRiskHistoryCodec.validate(row.text("journal_payload"),kinds)
                 importCheck(origin.ownerId==row.long("source_owner_id") && origin.key==row.text("source_stream_key"))
                 importCheck(row.long("captured_at")>=0)

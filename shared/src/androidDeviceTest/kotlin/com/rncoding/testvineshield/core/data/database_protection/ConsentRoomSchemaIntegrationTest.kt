@@ -33,12 +33,12 @@ class ConsentRoomSchemaIntegrationTest {
                 // Declared structural16 fixture, never represented as a historical generated identity.
                 c.execSQL("BEGIN IMMEDIATE")
                 RiskAlertConsentRevocationSchema.names.forEach {c.execSQL("DROP TRIGGER $it")}
-                c.execSQL("DROP TABLE risk_alert_attempt");c.execSQL("DROP TABLE risk_alert_consent_audit");c.execSQL("DROP TABLE risk_alert_consent")
+                c.execSQL("DROP TABLE risk_input_failure");c.execSQL("DROP TABLE risk_alert_attempt");c.execSQL("DROP TABLE risk_alert_consent_audit");c.execSQL("DROP TABLE risk_alert_consent")
                 c.execSQL("UPDATE room_master_table SET identity_hash='11111111111111111111111111111111' WHERE id=42")
                 c.execSQL("PRAGMA user_version=16");c.execSQL("COMMIT")
                 if(native) {
                     c.execSQL("PRAGMA foreign_keys=ON");c.execSQL("PRAGMA synchronous=FULL")
-                    assertEquals(AttemptSchemaUpgradeOutcome.Upgraded,SQLiteAttemptSchemaUpgrade().upgrade(c,canonical))
+                    assertEquals(InputFailureSchemaUpgradeOutcome.Upgraded,SQLiteInputFailureSchemaUpgrade().upgrade(c,canonical))
                 }
             }
             db=buildVineshieldDatabase(builder(path),driver)
@@ -50,8 +50,8 @@ class ConsentRoomSchemaIntegrationTest {
             }
         } finally {check(folder.deleteRecursively())}
     }
-    @Test fun ordinaryRoomMigrationMatchesFreshGenerated17()=runBlocking {checkUpgrade(BundledSQLiteDriver(),false)}
-    @Test fun protectedNativeUpgradeMatchesFreshGenerated17()=runBlocking {
+    @Test fun ordinaryRoomMigrationMatchesFreshGenerated19()=runBlocking {checkUpgrade(BundledSQLiteDriver(),false)}
+    @Test fun protectedNativeUpgradeMatchesFreshGenerated19()=runBlocking {
         SealiteKey.raw(ByteArray(32){7}).use {key ->SealiteDriver(key).use {checkUpgrade(it,true)}}
     }
 }

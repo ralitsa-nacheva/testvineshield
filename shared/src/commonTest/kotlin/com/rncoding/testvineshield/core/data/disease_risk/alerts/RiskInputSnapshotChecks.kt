@@ -96,7 +96,7 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
         }
         c.execSQL("CREATE TABLE user(user_id INTEGER PRIMARY KEY)")
         c.execSQL("INSERT INTO user VALUES(1),(9)")
-        (RiskAlertJournalSchema.statements+RiskAlertConsentSchema.statements+RiskAlertConsentRevocationSchema.statements+RiskAlertAttemptSchema.statements).forEach(c::execSQL)
+        (RiskAlertJournalSchema.statements+RiskAlertConsentSchema.statements+RiskAlertConsentRevocationSchema.statements+(RiskAlertAttemptSchema.statements+RiskInputFailureSchema.statements)).forEach(c::execSQL)
         c.execSQL("INSERT INTO vineyard(vineyard_id,user_id,latitude,longitude,time_zone) VALUES(2,1,42,23,'UTC'),(20,9,40,22,'UTC')")
         c.execSQL("INSERT INTO block(block_id,vineyard_id) VALUES(3,2)")
         c.execSQL("INSERT INTO disease(disease_id,is_predefined,code) VALUES(4,1,'GRAPE_DOWNY_MILDEW')")
@@ -665,4 +665,28 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
         val service=activeGapSeries();seedPendingAttempts(1025);partial=true
         assertFailsWith<IllegalStateException>{capture(service)};assertFalse(gapSeries().coverageUncertain);assertEquals(1025L,attemptCount("CAPTURED"));assertEquals(0L,attemptCount("INVALIDATED"));assertEquals(1L,tableCount("risk_alert_audit"))
     }
+    private suspend fun failureRows(owner:Long=1)=tx.read {captureRiskInputFailureHistory(it,owner,100,4194304).map {capsule ->RiskInputFailureHistoryCodec.cells(capsule.body)}}
+    suspend fun failureOnlyCapturePersistsWithoutConsentOrStream() {
+        partial=true;capture(bound(sessionManager()));val row=failureRows().single()
+        assertEquals("WEATHER_UNAVAILABLE",row[10]);assertEquals("PROTECTED",row[17]);assertEquals("1",row[16]);assertEquals("0",row[11]);assertEquals("86400000",row[12]);assertNoCompletionWrites();assertEquals(0L,attempts())
+    }
+    suspend fun failureUnknownWindowRemainsNull() {
+        forcedInput=DiseaseRiskInputResult.MissingMonitoringConfiguration(2,3,4,type);capture(bound(sessionManager()));val row=failureRows().single()
+        assertEquals("CONFIGURATION_MISSING",row[10]);assertNull(row[11]);assertNull(row[12]);assertNoCompletionWrites()
+    }
+    suspend fun failureRepeatedAttemptsHaveDistinctReceipts() {partial=true;val service=bound(sessionManager());capture(service);capture(service);val rows=failureRows();assertEquals(2,rows.size);assertEquals(2,rows.map {it[0]}.toSet().size)}
+    suspend fun failureStaleSourceIsRecordedWithoutInvalidation() {inputGapWeatherChangeAfterReaderRejectsStaleFailure();assertEquals("STALE_SOURCE",failureRows().single()[17])}
+    suspend fun failureStaleCursorIsRecordedWithoutInvalidation() {inputGapCursorChangeAfterReaderRejectsStaleFailure();assertEquals("STALE_CURSOR",failureRows().single()[17])}
+    suspend fun failureInsertFaultRollsBackGapAndPending() {failedGapRollsBack("INSERT INTO risk_input_failure");assertTrue(failureRows().isEmpty())}
+    suspend fun failureInsertCancellationRollsBackEverything() {
+        val service=activeGapSeries();capture(service);partial=true;boundCancelAfter="INSERT INTO risk_input_failure"
+        assertFailsWith<CancellationException>{capture(service)};assertFalse(gapSeries().coverageUncertain);assertEquals(1L,attemptCount("CAPTURED"));assertTrue(failureRows().isEmpty())
+    }
+    suspend fun failureDoesNotPersistFreeFormMessage() {forcedInput=DiseaseRiskInputResult.Failure("secret-path-token");capture(bound(sessionManager()));val row=failureRows().single();assertEquals("INPUT_FAILURE",row[10]);assertFalse(row.any {it?.contains("secret-path-token")==true})}
+    suspend fun failureNoNewWeatherHasNoReceipt() {forcedInput=DiseaseRiskInputResult.NoNewWeather;capture(bound(sessionManager()));assertTrue(failureRows().isEmpty())}
+    suspend fun failureLogoutCannotCreateReceipt() {val sessions=sessionManager();sessions.clearSession();partial=true;assertFails {capture(bound(sessions))};assertTrue(failureRows().isEmpty())}
+    suspend fun failureHistoryIsOwnerFilteredAndInert() {partial=true;capture(bound(sessionManager()));assertTrue(failureRows(9).isEmpty());val capsule=tx.read {captureRiskInputFailureHistory(it,1,100,4194304)}.single();assertEquals(InertRiskHistoryKind.INPUT_FAILURE,InertRiskHistoryCodec.validate(capsule.body,InertRiskHistoryKind.entries.toSet()).kind);assertNoCompletionWrites()}
+    suspend fun failureDuplicateKeyIsIdempotentButConflictingBodyFails() {partial=true;capture(bound(sessionManager()));val row=failureRows().single();tx.write {sql ->assertFalse(RiskInputFailureStore.insert(sql,row));assertFailsWith<IllegalStateException>{RiskInputFailureStore.insert(sql,row.toMutableList().also {it[17]="STALE_SOURCE"})}};assertEquals(1,failureRows().size)}
+    suspend fun failureHistoryBudgetRejectsBeforeReturningPartialRows() {partial=true;capture(bound(sessionManager()));assertFails {tx.read {captureRiskInputFailureHistory(it,1,0,4194304)}};assertFails {tx.read {captureRiskInputFailureHistory(it,1,100,1)}};assertEquals(1,failureRows().size)}
+
 }

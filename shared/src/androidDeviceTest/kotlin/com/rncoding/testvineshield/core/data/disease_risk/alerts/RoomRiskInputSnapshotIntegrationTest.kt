@@ -119,6 +119,10 @@ class RoomRiskInputSnapshotIntegrationTest {
                             }
                         }
                         database.useReaderConnection {sql ->sql.usePrepared("SELECT count(*) FROM disease_risk_evaluation") {check(it.step());assertEquals(beforeGap,it.getLong(0))}}
+                        val failureCapsule=RoomRiskSnapshotTransactions(database).read {captureRiskInputFailureHistory(it,owner,10,4194304)}.single()
+                        val failureRow=RiskInputFailureHistoryCodec.cells(failureCapsule.body)
+                        assertEquals("WEATHER_UNAVAILABLE",failureRow[10]);assertEquals("PROTECTED",failureRow[17]);assertEquals(owner.toString(),failureRow[16])
+                        assertEquals(time+86_400_000L,failureRow[8]!!.toLong())
                         val beforeLogout=snapshots.capture(model,100,100,100,time)
                         sessions.clearSession()
                         assertFalse(snapshots.commit(beforeLogout,model.evaluate(freshInput,null,time)))
