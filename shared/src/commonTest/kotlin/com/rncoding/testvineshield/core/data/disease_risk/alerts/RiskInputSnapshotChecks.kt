@@ -23,6 +23,9 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     private var afterReadersRelease:(()->Unit)?=null
     private var throwFromModel=false
     private var modelCalls=0
+    private var interruptedUpdates=0
+    private var failInterruptedAt:Int?=null
+    private var cancelInterrupted=false
     private var factoryCalls=0
     private var partial=false
     private var type=DiseaseRiskModelType.DOWNY_MILDEW_SECONDARY
@@ -37,7 +40,16 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
         private suspend fun <T> run(write:Boolean,block:suspend(RiskAlertJournalSql)->T):T = driver.open(path).use { c ->
             if(write)check(readerLeases==0) {"Writer acquired inside capture reader"} else readerLeases++
             c.execSQL("BEGIN ${if(write) "IMMEDIATE" else "DEFERRED"}")
-            val sql=object : RiskAlertJournalSql { override suspend fun <R> statement(sql:String,block:(SQLiteStatement)->R):R=c.prepare(sql).use(block).also {if(boundFailureAfter!=null && sql.startsWith(boundFailureAfter!!))error("controlled bound completion failure")} }
+            val sql=object : RiskAlertJournalSql { override suspend fun <R> statement(sql:String,block:(SQLiteStatement)->R):R=c.prepare(sql).use(block).also {
+                if(sql.startsWith("UPDATE risk_alert_attempt SET revision=2,outcome='INTERRUPTED'")) {
+                    interruptedUpdates++
+                    if(interruptedUpdates==failInterruptedAt) {
+                        if(cancelInterrupted)throw CancellationException("controlled interrupted bookkeeping cancellation")
+                        error("controlled interrupted bookkeeping failure")
+                    }
+                }
+                if(boundFailureAfter!=null && sql.startsWith(boundFailureAfter!!))error("controlled bound completion failure")
+            } }
             active=sql
             try { val value=block(sql);currentCoroutineContext().ensureActive();c.execSQL("COMMIT");value }
             catch(error:Throwable) { try { c.execSQL("ROLLBACK") } catch(rollback:Throwable) { if(rollback!==error) error.addSuppressed(rollback) };throw error }
@@ -152,7 +164,8 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
         override fun nowMillis()=86_400_010L
         override fun today(timeZoneId:String)=kotlinx.datetime.LocalDate(1970,1,2)
     }
-    private fun bound(sessions:SessionManager)=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions,DiseaseRiskModelRegistry(listOf(model)),automationClock,digest)
+    private val startupAttempts by lazy {RoomRiskAlertAttemptStartupReconciler(tx,automationClock)}
+    private fun bound(sessions:SessionManager)=SessionBoundDiseaseRiskInputSnapshots(tx,store(),sessions,DiseaseRiskModelRegistry(listOf(model)),automationClock,digest,startupAttempts)
     suspend fun activeSessionOwnerCommitsActualWriter() {val sessions=sessionManager();val s=bound(sessions);assertTrue(s.commit(capture(s),evaluation()));assertEquals(1L,count())}
     suspend fun logoutAfterCapturePreventsActualWriter() {val sessions=sessionManager();val s=bound(sessions);val t=capture(s);sessions.clearSession();assertFalse(s.commit(t,evaluation()));assertEquals(0L,count())}
     suspend fun reloginSameAccountDoesNotReviveCapturedRisk() {val sessions=sessionManager();val s=bound(sessions);val t=capture(s);sessions.clearSession();sessions.createSession(1);assertFalse(s.commit(t,evaluation()));assertEquals(0L,count())}
@@ -462,5 +475,79 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     suspend fun productionModelFailureLeavesPendingHistoryWithoutFakeResult() {
         consent(true);throwFromModel=true;val service=bound(sessionManager());val engine=com.rncoding.testvineshield.core.data.disease_risk.DiseaseRiskEngineImpl(DiseaseRiskModelRegistry(listOf(model)),service,DiseaseRiskEvaluationCoordinator())
         assertIs<DiseaseRiskEngineResult.Failure>(engine.evaluate(type,4,2,3,86400001));assertEquals(1,modelCalls);assertEquals("CAPTURED",boundAttemptRows().single()[18]);assertNoCompletionWrites()
+    }
+
+    private var startupNow=86_400_020L
+    private val restartClock=object:AppClock {override fun nowMillis()=startupNow;override fun today(timeZoneId:String)=kotlinx.datetime.LocalDate(1970,1,2)}
+    private fun restartReconciler()=RoomRiskAlertAttemptStartupReconciler(tx,restartClock)
+    private suspend fun seedPendingAttempts(amount:Int=1):List<String?> {
+        consent(true);val base=attemptRow();tx.write {sql ->
+            assertEquals(AttemptCaptureOutcome.INSERTED,RiskAlertAttemptStore().capture(sql,base))
+            for(i in 2..amount) {
+                val row=base.toMutableList().also {it[0]="00000000-0000-0000-0000-"+i.toString(16).padStart(12,'0')}
+                val values:List<Any?> =row.mapIndexed {index,value ->if(value==null)null else if(index in RiskAttemptHistoryCodec.numeric)value.toLong() else value}
+                sql.execute("INSERT INTO risk_alert_attempt(${RiskAlertAttemptSchema.columns.joinToString(",")}) VALUES(${row.indices.joinToString(","){"?${it+1}"}})",*values.toTypedArray())
+            }
+        };return base
+    }
+    private fun attemptCount(outcome:String)=driver.open(path).use {c ->c.prepare("SELECT count(*) FROM risk_alert_attempt WHERE outcome=?1").use {it.bindText(1,outcome);check(it.step());it.getLong(0)}}
+    suspend fun startupInterruptsPendingWithoutInventingEvaluation() {
+        val row=seedPendingAttempts();val result=restartReconciler().reconcile();assertEquals(1L,result.interrupted);assertEquals(0L,result.retainedForClock)
+        val saved=savedAttempt();assertEquals(row.take(17),saved.take(17));assertEquals("2",saved[17]);assertEquals("INTERRUPTED",saved[18]);assertEquals(startupNow.toString(),saved[19]);assertNull(saved[20]);assertNoCompletionWrites()
+    }
+    suspend fun startupEmptyDatabaseDoesNotInventHistory() {assertEquals(0L,restartReconciler().reconcile().interrupted);assertEquals(0L,attempts());assertNoCompletionWrites()}
+    suspend fun startupCachedPassDoesNotInterruptCurrentProcessCapture() {
+        seedPendingAttempts();assertEquals(1L,startupAttempts.reconcile().interrupted)
+        val service=bound(sessionManager());val ticket=capture(service);assertEquals(1L,startupAttempts.reconcile().interrupted)
+        assertEquals(1L,attemptCount("CAPTURED"));assertTrue(service.commit(ticket,evaluation()));assertEquals(1L,attemptCount("COMMITTED"));assertEquals(1L,attemptCount("INTERRUPTED"))
+    }
+    suspend fun startupRuntimeFirstAndLateInitializerShareBarrier() {
+        val service=bound(sessionManager());consent(true);val ticket=capture(service)
+        val initializer=com.rncoding.testvineshield.core.data.startup.DefaultAppInitializer {startupAttempts.reconcile()}
+        initializer.ensureInitialized();assertEquals(1L,attemptCount("CAPTURED"));assertTrue(service.commit(ticket,evaluation()))
+    }
+    suspend fun startupPreservesTerminalAttemptsAndJournal() {
+        consent(true);val store=completionStore();val t=assertNotNull(store.capture(attemptRow(),1));store.complete(t,evaluation(),1,86400010)
+        val before=savedAttempt();assertEquals(0L,restartReconciler().reconcile().interrupted);assertEquals(before,savedAttempt());assertEquals(1L,count());assertEquals(1L,tableCount("risk_alert_receipt"))
+    }
+    suspend fun startupNeverChangesCapturedInputOrConsent() {
+        val row=seedPendingAttempts();val source=row[14];restartReconciler().reconcile();assertEquals(source,savedAttempt()[14]);assertEquals(1L,tableCount("risk_alert_consent"));assertEquals(1L,tableCount("risk_alert_consent_audit"));assertEquals(0,modelCalls)
+    }
+    suspend fun startupClockRollbackRetainsUnknownPendingTime() {
+        seedPendingAttempts();startupNow=100L;val result=restartReconciler().reconcile();assertEquals(0L,result.interrupted);assertEquals(1L,result.retainedForClock);assertEquals("CAPTURED",savedAttempt()[18]);assertNull(savedAttempt()[19]);assertNoCompletionWrites()
+    }
+    suspend fun startupInvalidClockFailsWithoutCachingSuccess() {
+        seedPendingAttempts();val service=restartReconciler();startupNow=-1;assertFailsWith<IllegalArgumentException>{service.reconcile()};assertEquals("CAPTURED",savedAttempt()[18]);startupNow=86400020;assertEquals(1L,service.reconcile().interrupted)
+    }
+    suspend fun startupFailureRollsBackBatchAndAllowsSameInstanceRetry() {
+        seedPendingAttempts(3);val service=restartReconciler();failInterruptedAt=2
+        assertFailsWith<IllegalStateException>{service.reconcile()};assertEquals(3L,attemptCount("CAPTURED"));assertEquals(0L,attemptCount("INTERRUPTED"));failInterruptedAt=null
+        assertEquals(3L,service.reconcile().interrupted);assertEquals(3L,attemptCount("INTERRUPTED"));assertNoCompletionWrites()
+    }
+    suspend fun startupCancellationRollsBackWithoutConsumingFutureRetry() {
+        seedPendingAttempts(2);val service=restartReconciler();failInterruptedAt=1;cancelInterrupted=true
+        assertFailsWith<CancellationException>{service.reconcile()};assertEquals(2L,attemptCount("CAPTURED"));failInterruptedAt=null;assertEquals(2L,service.reconcile().interrupted)
+    }
+    suspend fun startupBatchPaginationPreservesEveryAttempt() {
+        seedPendingAttempts(130);val result=restartReconciler().reconcile();assertEquals(130L,result.interrupted);assertEquals(130L,attemptCount("INTERRUPTED"));assertEquals(0L,attemptCount("CAPTURED"));assertNoCompletionWrites()
+    }
+    suspend fun startupPartialBatchProgressIsSafelyRestartable() {
+        seedPendingAttempts(130);val service=restartReconciler();failInterruptedAt=130
+        assertFailsWith<IllegalStateException>{service.reconcile()};assertEquals(128L,attemptCount("INTERRUPTED"));assertEquals(2L,attemptCount("CAPTURED"));failInterruptedAt=null
+        assertEquals(2L,service.reconcile().interrupted);assertEquals(130L,attemptCount("INTERRUPTED"))
+    }
+    suspend fun startupConcurrentCallersShareOneSuccessfulPass()=coroutineScope {
+        seedPendingAttempts();val service=restartReconciler();val one=async(Dispatchers.IO) {service.reconcile()};val two=async(Dispatchers.IO) {service.reconcile()}
+        assertEquals(one.await(),two.await());assertEquals(1,interruptedUpdates);assertEquals(1L,attemptCount("INTERRUPTED"))
+    }
+    suspend fun startupHistoryReexportsAsInertInterruptedCapsule() {
+        seedPendingAttempts();restartReconciler().reconcile();val capsule=tx.read {captureRiskAttemptHistory(it,1,10,4194304)}.single();assertEquals("INTERRUPTED",RiskAttemptHistoryCodec.cells(capsule.body)[18]);assertEquals(InertRiskHistoryKind.ATTEMPT,InertRiskHistoryCodec.validate(capsule.body,InertRiskHistoryKind.entries.toSet()).kind);assertNoCompletionWrites()
+    }
+    suspend fun startupDoesNotParseOrTrustLargeInputBodies() {
+        seedPendingAttempts();mutate("UPDATE risk_alert_attempt SET input_snapshot=printf('%.*c',1500000,'x')");assertEquals(1L,restartReconciler().reconcile().interrupted)
+        driver.open(path).use {c ->c.prepare("SELECT length(CAST(input_snapshot AS BLOB)),outcome FROM risk_alert_attempt").use {check(it.step());assertEquals(1500000L,it.getLong(0));assertEquals("INTERRUPTED",it.getText(1))}};assertNoCompletionWrites()
+    }
+    suspend fun startupRejectsMalformedCaptureKeyWithoutMutation() {
+        seedPendingAttempts();mutate("UPDATE risk_alert_attempt SET capture_key=''");assertFailsWith<IllegalStateException>{restartReconciler().reconcile()};assertEquals(1L,attemptCount("CAPTURED"));assertNoCompletionWrites()
     }
 }

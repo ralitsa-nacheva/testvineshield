@@ -14,10 +14,11 @@ class SessionBoundDiseaseRiskInputSnapshots internal constructor(
     private val sessions: SessionManager,
     private val registry:DiseaseRiskModelRegistry,
     private val clock:com.rncoding.testvineshield.core.domain.time.AppClock,
-    private val digest:RiskAlertSha256
+    private val digest:RiskAlertSha256,
+    private val startupAttempts:com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertAttemptStartupReconciler
 ) : DiseaseRiskInputSnapshots {
-    constructor(database: RoomDatabase, delegate: RoomDiseaseRiskInputSnapshots, sessions: SessionManager, registry:DiseaseRiskModelRegistry, clock:com.rncoding.testvineshield.core.domain.time.AppClock, digest:RiskAlertSha256) :
-        this(RoomRiskSnapshotTransactions(database), delegate, sessions,registry,clock,digest)
+    constructor(database: RoomDatabase, delegate: RoomDiseaseRiskInputSnapshots, sessions: SessionManager, registry:DiseaseRiskModelRegistry, clock:com.rncoding.testvineshield.core.domain.time.AppClock, digest:RiskAlertSha256, startupAttempts:com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertAttemptStartupReconciler) :
+        this(RoomRiskSnapshotTransactions(database), delegate, sessions,registry,clock,digest,startupAttempts)
 
     private val issuer = Any()
     private class Ticket(val issuer: Any, val permit: SessionOperationPermit, val captured: DiseaseRiskInputSnapshot,val completion:RiskAlertAttemptCompletionStore?,val attempt:RiskAttemptCompletionTicket?) : DiseaseRiskInputSnapshot() {
@@ -28,6 +29,8 @@ class SessionBoundDiseaseRiskInputSnapshots internal constructor(
 
     override suspend fun capture(model: DiseaseRiskModel, vineyardId: Long, blockId: Long, diseaseId: Long, calculatedAt: Long): DiseaseRiskInputSnapshot {
         check(registry.getModel(model.modelType)===model) {"Risk model must be the current registered instance."}
+        // Shared boot barrier precedes session acquisition and all capture reader/writer leases.
+        startupAttempts.reconcile()
         val original = kotlinx.coroutines.currentCoroutineContext()[com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext]
         if (original != null) check(original.vineyardId == vineyardId) { "Risk authority belongs to another vineyard." }
         // An inherited permit is mandatory when present: never replace revoked worker authority.

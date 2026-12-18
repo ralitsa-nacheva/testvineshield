@@ -136,4 +136,21 @@ class RiskInputSnapshotSealiteTest {
  @Test fun productionChangedInputBeforeWriterStopsBeforeModel()=runTest { runCheck { productionChangedInputBeforeWriterStopsBeforeModel() } }
  @Test fun productionEngineUsesActualRegisteredModelAndAtomicSave()=runTest { runCheck { productionEngineUsesActualRegisteredModelAndAtomicSave() } }
  @Test fun productionModelFailureLeavesPendingHistoryWithoutFakeResult()=runTest { runCheck { productionModelFailureLeavesPendingHistoryWithoutFakeResult() } }
+
+ @Test fun startupInterruptsPendingWithoutInventingEvaluation()=runTest { runCheck { startupInterruptsPendingWithoutInventingEvaluation() } }
+ @Test fun startupEmptyDatabaseDoesNotInventHistory()=runTest { runCheck { startupEmptyDatabaseDoesNotInventHistory() } }
+ @Test fun startupCachedPassDoesNotInterruptCurrentProcessCapture()=runTest { runCheck { startupCachedPassDoesNotInterruptCurrentProcessCapture() } }
+ @Test fun startupRuntimeFirstAndLateInitializerShareBarrier()=runTest { runCheck { startupRuntimeFirstAndLateInitializerShareBarrier() } }
+ @Test fun startupPreservesTerminalAttemptsAndJournal()=runTest { runCheck { startupPreservesTerminalAttemptsAndJournal() } }
+ @Test fun startupNeverChangesCapturedInputOrConsent()=runTest { runCheck { startupNeverChangesCapturedInputOrConsent() } }
+ @Test fun startupClockRollbackRetainsUnknownPendingTime()=runTest { runCheck { startupClockRollbackRetainsUnknownPendingTime() } }
+ @Test fun startupInvalidClockFailsWithoutCachingSuccess()=runTest { runCheck { startupInvalidClockFailsWithoutCachingSuccess() } }
+ @Test fun startupFailureRollsBackBatchAndAllowsSameInstanceRetry()=runTest { runCheck { startupFailureRollsBackBatchAndAllowsSameInstanceRetry() } }
+ @Test fun startupCancellationRollsBackWithoutConsumingFutureRetry()=runTest { runCheck { startupCancellationRollsBackWithoutConsumingFutureRetry() } }
+ @Test fun startupBatchPaginationPreservesEveryAttempt()=runTest { runCheck { startupBatchPaginationPreservesEveryAttempt() } }
+ @Test fun startupPartialBatchProgressIsSafelyRestartable()=runTest { runCheck { startupPartialBatchProgressIsSafelyRestartable() } }
+ @Test fun startupConcurrentCallersShareOneSuccessfulPass()=runTest { runCheck { startupConcurrentCallersShareOneSuccessfulPass() } }
+ @Test fun startupHistoryReexportsAsInertInterruptedCapsule()=runTest { runCheck { startupHistoryReexportsAsInertInterruptedCapsule() } }
+ @Test fun startupDoesNotParseOrTrustLargeInputBodies()=runTest { runCheck { startupDoesNotParseOrTrustLargeInputBodies() } }
+ @Test fun startupRejectsMalformedCaptureKeyWithoutMutation()=runTest { runCheck { startupRejectsMalformedCaptureKeyWithoutMutation() } }
 }

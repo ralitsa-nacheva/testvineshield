@@ -67,7 +67,7 @@ class RoomRiskInputSnapshotIntegrationTest {
                     DefaultDiseaseRiskHostContextProvider(database.blockDao(),database.diseaseOccurrenceDao()))
                 val sessions=com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(owner)
                 val model=PowderyMildewUcDavisDiseaseRiskModel()
-                val snapshots=SessionBoundDiseaseRiskInputSnapshots(database,RoomDiseaseRiskInputSnapshots(database,factory,persistence,codec),sessions,DiseaseRiskModelRegistry(listOf(model)),com.rncoding.testvineshield.core.data.time.SystemAppClock(),AndroidRiskAlertSha256)
+                val snapshots=SessionBoundDiseaseRiskInputSnapshots(database,RoomDiseaseRiskInputSnapshots(database,factory,persistence,codec),sessions,DiseaseRiskModelRegistry(listOf(model)),com.rncoding.testvineshield.core.data.time.SystemAppClock(),AndroidRiskAlertSha256,RoomRiskAlertAttemptStartupReconciler(database,com.rncoding.testvineshield.core.data.time.SystemAppClock()))
                 coroutineScope {
                     val original=(sessions.issueOperationPermit(owner) as com.rncoding.testvineshield.core.domain.error.Result.Success).data
                     val pending=async(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(original,100)) { snapshots.capture(model,100,100,100,time) }
@@ -98,6 +98,42 @@ class RoomRiskInputSnapshotIntegrationTest {
                     } finally { release.complete(Unit);pending.cancelAndJoin() }
                 }
             } finally { database.close();check(root.deleteRecursively()) }
+        }
+    }
+
+    @Test fun startupInterruptsPriorCaptureAndPreservesItAfterRoomReopen()=runBlocking {
+        withContext(Dispatchers.IO) {
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val root=File(context.cacheDir,"room-attempt-startup-${UUID.randomUUID()}");check(root.mkdirs())
+            fun open()=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,File(root,"startup.db").absolutePath))
+            var database=open()
+            try {
+                val owner=database.userDao().insertUser(UserEntity(email="startup-attempt@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
+                seedProtectedRestoreGraph(database,owner)
+                val ids=database.useReaderConnection {c ->c.usePrepared("SELECT vineyard_id,block_id,disease_id,model_type FROM disease_risk_monitoring_configuration LIMIT 1") {row ->check(row.step());listOf(row.getLong(0).toString(),row.getLong(1).toString(),row.getLong(2).toString(),row.getText(3))}}
+                val input=DiseaseRiskInput(ids[2].toLong(),ids[0].toLong(),ids[1].toLong(),"UTC",listOf(DiseaseRiskWeatherPoint(0,20.0,null,null,null,null,null,null,null)),emptyList(),DiseaseRiskHostContext(null,null,emptyList()),LocalDate(1970,1,1))
+                // Declared historical fixture: not an authenticated live model capture or restored grant.
+                val captured=listOf("00000000-0000-0000-0000-000000000001",owner.toString(),ids[0],ids[1],ids[2],ids[3],"fixture-model","risk-alert-consent-v1","1","3600002","3600001","0","3600000",RiskCapturedInputCodec.encode(input),"risk-input-source-v2;historical-fixture",null,null,"1","CAPTURED",null,null)
+                RiskAttemptHistoryCodec.encode(captured)
+                RoomRiskSnapshotTransactions(database).write {sql ->
+                    val values:List<Any?> =captured.mapIndexed {i,value ->if(value==null)null else if(i in RiskAttemptHistoryCodec.numeric)value.toLong() else value}
+                    sql.execute("INSERT INTO risk_alert_attempt(${RiskAlertAttemptSchema.columns.joinToString(",")}) VALUES(${captured.indices.joinToString(","){"?${it+1}"}})",*values.toTypedArray())
+                }
+                suspend fun evaluations()=database.useReaderConnection {c ->c.usePrepared("SELECT count(*) FROM disease_risk_evaluation") {check(it.step());it.getLong(0)}}
+                val before=evaluations()
+                val clock=object:com.rncoding.testvineshield.core.domain.time.AppClock {
+                    override fun nowMillis()=4_000_000L
+                    override fun today(timeZoneId:String)=LocalDate(1970,1,1)
+                }
+                val startup=RoomRiskAlertAttemptStartupReconciler(database,clock)
+                assertEquals(1L,startup.reconcile().interrupted);assertEquals(1L,startup.reconcile().interrupted)
+                database.close();database=open()
+                val terminal=RoomRiskSnapshotTransactions(database).read {RiskAlertAttemptStore().read(it,captured[0]!!)}!!
+                assertEquals(captured.take(17),terminal.take(17));assertEquals("2",terminal[17]);assertEquals("INTERRUPTED",terminal[18]);assertEquals("4000000",terminal[19]);assertNull(terminal[20]);assertEquals(before,evaluations())
+                assertEquals(0L,RoomRiskAlertAttemptStartupReconciler(database,clock).reconcile().interrupted)
+                val capsule=RoomRiskSnapshotTransactions(database).read {captureRiskAttemptHistory(it,owner,10,4194304)}.single()
+                assertEquals(terminal,RiskAttemptHistoryCodec.cells(capsule.body))
+            } finally {database.close();check(root.deleteRecursively())}
         }
     }
 }
