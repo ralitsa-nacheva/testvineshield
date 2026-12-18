@@ -78,6 +78,8 @@ class DiseaseRiskInputFactoryImpl(
                 return DiseaseRiskInputResult.NoNewWeather
             }
 
+            kotlinx.coroutines.currentCoroutineContext()[com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskInputWindowTrace]?.record(window.startTimestamp,window.endTimestamp)
+
             // 4. Retrieve historical weather.
             val hourlyWeather = weatherProvider.getHistoricalWeather(
                 vineyardId = vineyardId,

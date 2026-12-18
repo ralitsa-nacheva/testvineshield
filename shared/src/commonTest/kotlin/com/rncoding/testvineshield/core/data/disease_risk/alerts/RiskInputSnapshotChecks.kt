@@ -20,6 +20,7 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     private var active:RiskAlertJournalSql?=null
     private var readerLeases=0
     private var boundFailureAfter:String?=null
+    private var boundCancelAfter:String?=null
     private var afterReadersRelease:(()->Unit)?=null
     private var throwFromModel=false
     private var modelCalls=0
@@ -28,6 +29,8 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     private var cancelInterrupted=false
     private var factoryCalls=0
     private var partial=false
+    private var forcedInput:DiseaseRiskInputResult?=null
+    private var forcedState:DiseaseRiskPersistence.StateLoadResult?=null
     private var type=DiseaseRiskModelType.DOWNY_MILDEW_SECONDARY
     private var version="DOWNY_SECONDARY_GROWCARE_V5"
     private val model=object : DiseaseRiskModel {
@@ -48,6 +51,7 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
                         error("controlled interrupted bookkeeping failure")
                     }
                 }
+                if(boundCancelAfter!=null && sql.startsWith(boundCancelAfter!!))throw CancellationException("controlled gap cancellation")
                 if(boundFailureAfter!=null && sql.startsWith(boundFailureAfter!!))error("controlled bound completion failure")
             } }
             active=sql
@@ -60,13 +64,18 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     }
     private val persistence=object : DiseaseRiskPersistence {
         override suspend fun loadState(vineyardId:Long,blockId:Long,diseaseId:Long,model:DiseaseRiskModel):DiseaseRiskPersistence.StateLoadResult {
-            check(active!=null);return DiseaseRiskPersistence.StateLoadResult.NotFound
+            check(active!=null);return forcedState ?: DiseaseRiskPersistence.StateLoadResult.NotFound
         }
         override suspend fun saveEvaluation(evaluation:DiseaseRiskModelEvaluation) { error("Separate persistence save must not run") }
     }
     private val factory=object : DiseaseRiskInputFactory {
         override suspend fun createInput(modelType:DiseaseRiskModelType,diseaseId:Long,vineyardId:Long,blockId:Long,calculatedAt:Long,previousState:DiseaseRiskModelState?):DiseaseRiskInputResult {
             factoryCalls++;val sql=checkNotNull(active)
+            val forced=forcedInput
+            if(forced is DiseaseRiskInputResult.MonitoringDisabled || forced is DiseaseRiskInputResult.MissingMonitoringConfiguration || forced==DiseaseRiskInputResult.NoNewWeather)return requireNotNull(forced)
+            val tracedEnd=minOf(86_400_000L,(calculatedAt/3_600_000L)*3_600_000L)
+            if(tracedEnd>0)currentCoroutineContext()[RiskInputWindowTrace]?.record(0,tracedEnd)
+            if(forced!=null)return forced
             if(partial) return DiseaseRiskInputResult.InsufficientWeather("controlled missing evidence")
             val points=sql.statement("SELECT timestamp,temperature_2m FROM weather_history WHERE vineyard_id=2 ORDER BY timestamp") { s -> buildList {
                 while(s.step()) add(DiseaseRiskWeatherPoint(s.getLong(0),s.getDouble(1),80.0,10.0,0.0,0.2,0.2,null,false))
@@ -160,8 +169,9 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
             override fun today(timeZoneId:String)=kotlinx.datetime.LocalDate(2026,12,16)
         },settings)
     }
+    private var automationNow=86_400_010L
     private val automationClock=object:AppClock {
-        override fun nowMillis()=86_400_010L
+        override fun nowMillis()=automationNow
         override fun today(timeZoneId:String)=kotlinx.datetime.LocalDate(1970,1,2)
     }
     private val startupAttempts by lazy {RoomRiskAlertAttemptStartupReconciler(tx,automationClock)}
@@ -549,5 +559,110 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     }
     suspend fun startupRejectsMalformedCaptureKeyWithoutMutation() {
         seedPendingAttempts();mutate("UPDATE risk_alert_attempt SET capture_key=''");assertFailsWith<IllegalStateException>{restartReconciler().reconcile()};assertEquals(1L,attemptCount("CAPTURED"));assertNoCompletionWrites()
+    }
+
+    private suspend fun activeGapSeries():DiseaseRiskInputSnapshots {
+        consent(true);val service=bound(sessionManager());assertTrue(service.commit(capture(service),evaluation()));return service
+    }
+    private suspend fun gapSeries():StoredRiskAlertSeries=tx.read {sql ->
+        val observed=RiskInputGapStore.observe(sql,1,2,3,4,type).single()
+        RiskAlertJournalStore(object:RiskAlertJournalDatabase {override suspend fun <T> transaction(block:suspend RiskAlertJournalSql.()->T):T=block(sql)},{owner,actor ->owner==1L && actor==1L}).load(observed.scope,1)!!
+    }
+    suspend fun inputGapInvalidatesExistingPositiveWithoutNegativeResult() {
+        val service=activeGapSeries();partial=true;val captured=capture(service);assertIs<DiseaseRiskInputResult.InsufficientWeather>(captured.inputResult)
+        val state=gapSeries();assertEquals(com.rncoding.testvineshield.core.domain.disease_risk.alerts.GeneratedRiskAlertStatus.INVALIDATED,state.value.episode!!.status)
+        assertEquals(com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertInvalidationReason.COVERAGE_GAP,state.inputGap);assertTrue(state.coverageUncertain)
+        assertIs<com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertAssessment.Positive>(state.value.latest)
+        assertEquals(1L,count());assertEquals(1L,tableCount("risk_alert_receipt"));assertEquals(2L,tableCount("risk_alert_audit"));assertEquals(0,modelCalls)
+    }
+    suspend fun inputGapNoNewWeatherKeepsPriorClaimUnchanged() {
+        val service=activeGapSeries();val before=gapSeries();forcedInput=DiseaseRiskInputResult.NoNewWeather;assertEquals(DiseaseRiskInputResult.NoNewWeather,capture(service).inputResult)
+        assertEquals(before.revision,gapSeries().revision);assertEquals(RiskAlertJournalCodec.encodeState(before.value),RiskAlertJournalCodec.encodeState(gapSeries().value));assertEquals(1L,tableCount("risk_alert_audit"));assertFalse(gapSeries().coverageUncertain)
+    }
+    suspend fun inputGapRepeatedFailureDoesNotDuplicateAudit() {
+        val service=activeGapSeries();partial=true;capture(service);val first=gapSeries();capture(service);assertEquals(first.revision,gapSeries().revision);assertEquals(RiskAlertJournalCodec.encodeState(first.value),RiskAlertJournalCodec.encodeState(gapSeries().value));assertEquals(2L,tableCount("risk_alert_audit"))
+    }
+    suspend fun inputGapInvalidatesEarlierPendingTicketWithoutAnyStream() {
+        consent(true);val service=bound(sessionManager());val pending=capture(service);partial=true;capture(service)
+        assertEquals(1L,attemptCount("INVALIDATED"));assertFalse(service.commit(pending,evaluation()));assertNoCompletionWrites()
+    }
+    suspend fun inputGapBlocksDelayedPositiveAfterExistingStream() {
+        val service=activeGapSeries();val pending=capture(service);partial=true;capture(service);assertFalse(service.commit(pending,evaluation()));assertEquals(1L,count());assertTrue(gapSeries().coverageUncertain);assertEquals(1L,attemptCount("INVALIDATED"))
+    }
+    suspend fun inputGapWeatherChangeAfterReaderRejectsStaleFailure() {
+        val service=activeGapSeries();partial=true;afterReadersRelease={mutate("UPDATE weather_history SET temperature_2m=21 WHERE weather_id=1")}
+        assertFailsWith<IllegalStateException>{capture(service)};assertEquals(1L,gapSeries().revision);assertFalse(gapSeries().coverageUncertain);assertEquals(1L,tableCount("risk_alert_audit"))
+    }
+    suspend fun inputGapCursorChangeAfterReaderRejectsStaleFailure() {
+        val service=activeGapSeries();partial=true;afterReadersRelease={mutate("UPDATE risk_alert_stream SET revision=revision+1")}
+        assertFailsWith<IllegalStateException>{capture(service)};assertEquals(1L,tableCount("risk_alert_audit"));assertEquals(1L,count())
+    }
+    suspend fun inputGapConfigurationDisabledUsesTypedInvalidation() {
+        val service=activeGapSeries();mutate("UPDATE disease_risk_monitoring_configuration SET enabled=0");forcedInput=DiseaseRiskInputResult.MonitoringDisabled(2,3,4,type)
+        assertIs<DiseaseRiskInputResult.MonitoringDisabled>(capture(service).inputResult);assertEquals(com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertInvalidationReason.CONFIGURATION_CHANGED,gapSeries().inputGap);assertEquals(1L,count())
+    }
+    suspend fun inputGapMissingConfigurationPreservesHistoricalStream() {
+        val service=activeGapSeries();mutate("DELETE FROM disease_risk_monitoring_configuration");forcedInput=DiseaseRiskInputResult.MissingMonitoringConfiguration(2,3,4,type)
+        assertIs<DiseaseRiskInputResult.MissingMonitoringConfiguration>(capture(service).inputResult);assertEquals(com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertInvalidationReason.CONFIGURATION_CHANGED,gapSeries().inputGap);assertEquals(1L,tableCount("risk_alert_receipt"))
+    }
+    suspend fun inputGapInsufficientStageDoesNotResolveEpisode() {
+        val service=activeGapSeries();forcedInput=DiseaseRiskInputResult.InsufficientStageEvidence;capture(service);val state=gapSeries()
+        assertEquals(com.rncoding.testvineshield.core.domain.disease_risk.alerts.GeneratedRiskAlertStatus.INVALIDATED,state.value.episode!!.status);assertNull(state.value.episode!!.closedBy);assertTrue(state.coverageUncertain)
+    }
+    suspend fun inputGapSoilUnavailableDoesNotInventScientificResult() {val service=activeGapSeries();forcedInput=DiseaseRiskInputResult.SoilWetnessEvidenceUnavailable;capture(service);assertEquals(1L,count());assertTrue(gapSeries().coverageUncertain)}
+    suspend fun inputGapModelStateIncompatibleDoesNotCallFactory() {
+        val service=activeGapSeries();val before=factoryCalls;forcedState=DiseaseRiskPersistence.StateLoadResult.IncompatibleVersion("old",version);val captured=capture(service)
+        assertIs<DiseaseRiskPersistence.StateLoadResult.IncompatibleVersion>(captured.loadedState);assertEquals(before,factoryCalls);assertEquals(com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertInvalidationReason.MODEL_CHANGED,gapSeries().inputGap)
+    }
+    suspend fun inputGapInvalidStateCreatesNoAssessment() {val service=activeGapSeries();forcedState=DiseaseRiskPersistence.StateLoadResult.InvalidState("controlled");capture(service);assertTrue(gapSeries().coverageUncertain);assertEquals(1L,count());assertEquals(1L,tableCount("risk_alert_receipt"))}
+    private suspend fun failedGapRollsBack(prefix:String) {
+        val service=activeGapSeries();val pending=capture(service);partial=true;boundFailureAfter=prefix;assertFailsWith<IllegalStateException>{capture(service)}
+        assertEquals(1L,gapSeries().revision);assertFalse(gapSeries().coverageUncertain);assertEquals(1L,attemptCount("CAPTURED"));assertEquals(1L,tableCount("risk_alert_audit"));assertEquals(1L,count())
+        boundFailureAfter=null;partial=false;assertTrue(service.commit(pending,evaluation()))
+    }
+    suspend fun inputGapFailureAfterStreamRollsBackAllEffects()=failedGapRollsBack("UPDATE risk_alert_stream SET")
+    suspend fun inputGapFailureAfterEpisodeRollsBackAllEffects()=failedGapRollsBack("UPDATE risk_alert_episode SET")
+    suspend fun inputGapFailureAfterAuditRollsBackAllEffects()=failedGapRollsBack("INSERT INTO risk_alert_audit")
+    suspend fun inputGapFailureAfterPendingInvalidationRollsBackAllEffects()=failedGapRollsBack("UPDATE risk_alert_attempt SET revision=2,outcome='INVALIDATED'")
+    suspend fun inputGapNoPriorStreamCreatesNoFakeAssessment() {consent(true);val service=bound(sessionManager());partial=true;capture(service);assertNoCompletionWrites();assertEquals(0L,attempts())}
+    suspend fun inputGapUntrustedErrorMessageIsNotPersisted() {val service=activeGapSeries();forcedInput=DiseaseRiskInputResult.Failure("private-path-DO-NOT-PERSIST");capture(service);driver.open(path).use {c ->c.prepare("SELECT action FROM risk_alert_audit ORDER BY audit_id DESC LIMIT 1").use {check(it.step());assertEquals("INVALIDATE:COVERAGE_GAP",it.getText(0))}}}
+    suspend fun inputGapLogoutBeforeCaptureCannotPublishGap() {
+        val sessions=sessionManager();consent(true);val service=bound(sessions);assertTrue(service.commit(capture(service),evaluation()));partial=true
+        sessions.clearSession();assertFails {capture(service)};assertEquals(1L,tableCount("risk_alert_audit"));assertFalse(gapSeries().coverageUncertain)
+    }
+    suspend fun inputGapSameWindowReplayDoesNotReviveInvalidatedEpisode() {val service=activeGapSeries();partial=true;capture(service);partial=false;assertTrue(service.commit(capture(service),evaluation()));assertTrue(gapSeries().coverageUncertain);assertEquals(1L,count());assertEquals(com.rncoding.testvineshield.core.domain.disease_risk.alerts.GeneratedRiskAlertStatus.INVALIDATED,gapSeries().value.episode!!.status)}
+    suspend fun inputGapFreshLaterWindowStartsNewEpisodeAndClearsMarker() {
+        val service=activeGapSeries();partial=true;capture(service);partial=false
+        mutate("INSERT INTO weather_history(weather_id,vineyard_id,timestamp,temperature_2m,is_day) VALUES(25,2,86400000,20,0)")
+        mutate("INSERT INTO weather_history_source VALUES(25,'generation-1',100,42,23,'UTC')")
+        automationNow=90000010
+        val captured=service.capture(model,2,3,4,90000001)
+        assertTrue(service.commit(captured,evaluation().copy(result=evaluation().result.copy(calculatedAt=90000001))))
+        assertFalse(gapSeries().coverageUncertain);assertEquals(2L,gapSeries().value.episodeCount);assertEquals(2L,count())
+    }
+    suspend fun inputGapHistoricalFailureDoesNotInvalidateNewerWindow() {
+        val service=activeGapSeries();partial=true;service.capture(model,2,3,4,3600001)
+        assertEquals(1L,gapSeries().revision);assertFalse(gapSeries().coverageUncertain);assertEquals(1L,tableCount("risk_alert_audit"))
+    }
+    suspend fun inputGapPreservesOwnerIsolation() {
+        val service=activeGapSeries();mutate("INSERT INTO block(block_id,vineyard_id) VALUES(30,20)");mutate("INSERT INTO disease_risk_monitoring_configuration VALUES(20,30,4,'DOWNY_MILDEW_SECONDARY','1970-01-01',1)")
+        partial=true;val sessions=sessionManager();sessionRecord=sessionRecord!!.copy(userId=9);val other=bound(sessions)
+        // Controlled input factory fails before reading fixed fixture weather, while the scope is genuinely owner9.
+        assertIs<DiseaseRiskInputResult.InsufficientWeather>(other.capture(model,20,30,4,86400001).inputResult)
+        assertFalse(gapSeries().coverageUncertain);assertEquals(1L,tableCount("risk_alert_audit"))
+    }
+
+    suspend fun inputGapNegativeCursorAlsoReportsUncertaintyWithoutEpisode() {
+        consent(true);val service=bound(sessionManager());val negative=evaluation().copy(result=evaluation().result.copy(riskLevel=DiseaseRiskLevel.LOW,event=null));assertTrue(service.commit(capture(service),negative))
+        partial=true;capture(service);val stored=gapSeries();assertTrue(stored.coverageUncertain);assertNull(stored.value.episode)
+        assertIs<com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertAssessment.Negative>(stored.value.latest);assertEquals(1L,count());assertEquals(0L,tableCount("risk_alert_episode"))
+    }
+    suspend fun inputGapCancellationAfterAuditRollsBackPendingAndCursor() {
+        val service=activeGapSeries();capture(service);partial=true;boundCancelAfter="INSERT INTO risk_alert_audit"
+        assertFailsWith<CancellationException>{capture(service)};assertFalse(gapSeries().coverageUncertain);assertEquals(1L,gapSeries().revision);assertEquals(1L,attemptCount("CAPTURED"));assertEquals(1L,tableCount("risk_alert_audit"))
+    }
+    suspend fun inputGapPendingBudgetRejectsWithoutPartialInvalidation() {
+        val service=activeGapSeries();seedPendingAttempts(1025);partial=true
+        assertFailsWith<IllegalStateException>{capture(service)};assertFalse(gapSeries().coverageUncertain);assertEquals(1025L,attemptCount("CAPTURED"));assertEquals(0L,attemptCount("INVALIDATED"));assertEquals(1L,tableCount("risk_alert_audit"))
     }
 }

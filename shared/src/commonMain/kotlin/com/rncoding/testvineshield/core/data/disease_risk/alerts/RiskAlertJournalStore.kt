@@ -5,7 +5,10 @@ import com.rncoding.testvineshield.core.domain.disease_risk.alerts.*
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal data class StoredRiskAlertSeries(val revision: Long, val value: RiskAlertSeriesState)
+internal data class StoredRiskAlertSeries(val revision: Long, val value: RiskAlertSeriesState,
+    val inputGap:RiskAlertInvalidationReason?=null) {
+    val coverageUncertain:Boolean get()=value.coverageUncertain || inputGap!=null
+}
 internal enum class JournalOutcome { APPLIED, DUPLICATE, STALE_SNAPSHOT, NO_CHANGE }
 internal data class JournalResult(val outcome: JournalOutcome, val stored: StoredRiskAlertSeries?)
 
@@ -80,6 +83,27 @@ internal class RiskAlertJournalStore(
         JournalResult(JournalOutcome.APPLIED, stored)
     }
 
+    /** Caller must verify its typed failed-input source on this SAME writer, under the original session guard.
+     * Records uncertainty about prior claims; never constructs a replacement assessment/evaluation/window. */
+    suspend fun recordInputGap(scope:RiskAlertScope,expectedRevision:Long,reason:RiskAlertInvalidationReason,actorId:Long,actedAt:Long):JournalResult=database.transaction {
+        require(actedAt>=0 && reason in setOf(RiskAlertInvalidationReason.COVERAGE_GAP,RiskAlertInvalidationReason.CONFIGURATION_CHANGED,RiskAlertInvalidationReason.MODEL_CHANGED))
+        authorize(scope,actorId)
+        val current=read(scope)
+        if(current==null || current.revision!=expectedRevision)return@transaction JournalResult(JournalOutcome.STALE_SNAPSHOT,current)
+        val repeated=statement("SELECT length(CAST(action AS BLOB)),CAST(action AS BLOB),stream_revision FROM risk_alert_audit WHERE stream_key=?1 ORDER BY audit_id DESC LIMIT 1") {row ->
+            row.bindText(1,scope.canonicalKey)
+            if(!row.step())false else {
+                check(row.getColumnType(0)==1 && row.getLong(0) in 1..64 && row.getColumnType(1)==4 && row.getColumnType(2)==1)
+                row.getBlob(1).decodeToString(throwOnInvalidSequence=true)=="INVALIDATE:${reason.name}" && row.getLong(2)==current.revision
+            }
+        }
+        if(repeated && current.value.episode?.status!=GeneratedRiskAlertStatus.ACTIVE)return@transaction JournalResult(JournalOutcome.NO_CHANGE,current)
+        val transition=RiskAlertLifecycle.invalidate(current.value,reason)
+        val stored=save(current,transition.state)
+        persistEpisodes(current.value.episode,transition);audit(stored,actorId,actedAt,"INVALIDATE:${reason.name}")
+        authorize(scope,actorId);JournalResult(JournalOutcome.APPLIED,stored.copy(inputGap=reason))
+    }
+
     /** The verified configuration/source mutation is part of this same transaction. No parent-row deletion here. */
     suspend fun invalidate(scope: RiskAlertScope, expectedRevision: Long, reason: RiskAlertInvalidationReason,
         actorId: Long, actedAt: Long, mutateConfigurationOrSource: suspend (RiskAlertJournalSql) -> Unit): JournalResult = database.transaction {
@@ -127,7 +151,20 @@ internal class RiskAlertJournalStore(
                 check(it.getText(3)==RiskAlertJournalCodec.encodeEpisode(episode) && !it.step()) { "Alert episode metadata mismatch" }
             }
         }
-        return stored
+        val gap=stored?.let {current -> statement("SELECT length(CAST(action AS BLOB)),CAST(action AS BLOB),stream_revision FROM risk_alert_audit WHERE stream_key=?1 ORDER BY audit_id DESC LIMIT 1") {row ->
+            row.bindText(1,scope.canonicalKey)
+            if(!row.step())null else {
+                check(row.getColumnType(0)==1 && row.getLong(0) in 1..64 && row.getColumnType(1)==4 && row.getColumnType(2)==1)
+                val action=row.getBlob(1).decodeToString(throwOnInvalidSequence=true)
+                if(row.getLong(2)!=current.revision)null else when(action) {
+                    "INVALIDATE:COVERAGE_GAP" ->RiskAlertInvalidationReason.COVERAGE_GAP
+                    "INVALIDATE:CONFIGURATION_CHANGED" ->RiskAlertInvalidationReason.CONFIGURATION_CHANGED
+                    "INVALIDATE:MODEL_CHANGED" ->RiskAlertInvalidationReason.MODEL_CHANGED
+                    else ->null
+                }
+            }
+        }}
+        return stored?.copy(inputGap=gap)
     }
     private suspend fun RiskAlertJournalSql.save(previous: StoredRiskAlertSeries?, state: RiskAlertSeriesState): StoredRiskAlertSeries {
         val scope = state.scope; val revision = previous?.revision ?: 0L

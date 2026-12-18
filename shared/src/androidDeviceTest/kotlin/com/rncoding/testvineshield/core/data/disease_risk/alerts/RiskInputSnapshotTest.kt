@@ -149,4 +149,33 @@ class RiskInputSnapshotTest {
  @Test fun startupHistoryReexportsAsInertInterruptedCapsule()=runTest { runCheck { startupHistoryReexportsAsInertInterruptedCapsule() } }
  @Test fun startupDoesNotParseOrTrustLargeInputBodies()=runTest { runCheck { startupDoesNotParseOrTrustLargeInputBodies() } }
  @Test fun startupRejectsMalformedCaptureKeyWithoutMutation()=runTest { runCheck { startupRejectsMalformedCaptureKeyWithoutMutation() } }
+
+ @Test fun inputGapInvalidatesExistingPositiveWithoutNegativeResult()=runTest { runCheck { inputGapInvalidatesExistingPositiveWithoutNegativeResult() } }
+ @Test fun inputGapNoNewWeatherKeepsPriorClaimUnchanged()=runTest { runCheck { inputGapNoNewWeatherKeepsPriorClaimUnchanged() } }
+ @Test fun inputGapRepeatedFailureDoesNotDuplicateAudit()=runTest { runCheck { inputGapRepeatedFailureDoesNotDuplicateAudit() } }
+ @Test fun inputGapInvalidatesEarlierPendingTicketWithoutAnyStream()=runTest { runCheck { inputGapInvalidatesEarlierPendingTicketWithoutAnyStream() } }
+ @Test fun inputGapBlocksDelayedPositiveAfterExistingStream()=runTest { runCheck { inputGapBlocksDelayedPositiveAfterExistingStream() } }
+ @Test fun inputGapWeatherChangeAfterReaderRejectsStaleFailure()=runTest { runCheck { inputGapWeatherChangeAfterReaderRejectsStaleFailure() } }
+ @Test fun inputGapCursorChangeAfterReaderRejectsStaleFailure()=runTest { runCheck { inputGapCursorChangeAfterReaderRejectsStaleFailure() } }
+ @Test fun inputGapConfigurationDisabledUsesTypedInvalidation()=runTest { runCheck { inputGapConfigurationDisabledUsesTypedInvalidation() } }
+ @Test fun inputGapMissingConfigurationPreservesHistoricalStream()=runTest { runCheck { inputGapMissingConfigurationPreservesHistoricalStream() } }
+ @Test fun inputGapInsufficientStageDoesNotResolveEpisode()=runTest { runCheck { inputGapInsufficientStageDoesNotResolveEpisode() } }
+ @Test fun inputGapSoilUnavailableDoesNotInventScientificResult()=runTest { runCheck { inputGapSoilUnavailableDoesNotInventScientificResult() } }
+ @Test fun inputGapModelStateIncompatibleDoesNotCallFactory()=runTest { runCheck { inputGapModelStateIncompatibleDoesNotCallFactory() } }
+ @Test fun inputGapInvalidStateCreatesNoAssessment()=runTest { runCheck { inputGapInvalidStateCreatesNoAssessment() } }
+ @Test fun inputGapFailureAfterStreamRollsBackAllEffects()=runTest { runCheck { inputGapFailureAfterStreamRollsBackAllEffects() } }
+ @Test fun inputGapFailureAfterEpisodeRollsBackAllEffects()=runTest { runCheck { inputGapFailureAfterEpisodeRollsBackAllEffects() } }
+ @Test fun inputGapFailureAfterAuditRollsBackAllEffects()=runTest { runCheck { inputGapFailureAfterAuditRollsBackAllEffects() } }
+ @Test fun inputGapFailureAfterPendingInvalidationRollsBackAllEffects()=runTest { runCheck { inputGapFailureAfterPendingInvalidationRollsBackAllEffects() } }
+ @Test fun inputGapNoPriorStreamCreatesNoFakeAssessment()=runTest { runCheck { inputGapNoPriorStreamCreatesNoFakeAssessment() } }
+ @Test fun inputGapUntrustedErrorMessageIsNotPersisted()=runTest { runCheck { inputGapUntrustedErrorMessageIsNotPersisted() } }
+ @Test fun inputGapLogoutBeforeCaptureCannotPublishGap()=runTest { runCheck { inputGapLogoutBeforeCaptureCannotPublishGap() } }
+ @Test fun inputGapSameWindowReplayDoesNotReviveInvalidatedEpisode()=runTest { runCheck { inputGapSameWindowReplayDoesNotReviveInvalidatedEpisode() } }
+ @Test fun inputGapFreshLaterWindowStartsNewEpisodeAndClearsMarker()=runTest { runCheck { inputGapFreshLaterWindowStartsNewEpisodeAndClearsMarker() } }
+ @Test fun inputGapHistoricalFailureDoesNotInvalidateNewerWindow()=runTest { runCheck { inputGapHistoricalFailureDoesNotInvalidateNewerWindow() } }
+ @Test fun inputGapPreservesOwnerIsolation()=runTest { runCheck { inputGapPreservesOwnerIsolation() } }
+
+ @Test fun inputGapNegativeCursorAlsoReportsUncertaintyWithoutEpisode()=runTest { runCheck { inputGapNegativeCursorAlsoReportsUncertaintyWithoutEpisode() } }
+ @Test fun inputGapCancellationAfterAuditRollsBackPendingAndCursor()=runTest { runCheck { inputGapCancellationAfterAuditRollsBackPendingAndCursor() } }
+ @Test fun inputGapPendingBudgetRejectsWithoutPartialInvalidation()=runTest { runCheck { inputGapPendingBudgetRejectsWithoutPartialInvalidation() } }
 }

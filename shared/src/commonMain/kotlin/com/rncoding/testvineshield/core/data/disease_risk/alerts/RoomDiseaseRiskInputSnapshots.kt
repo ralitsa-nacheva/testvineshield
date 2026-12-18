@@ -21,7 +21,7 @@ class RoomDiseaseRiskInputSnapshots internal constructor(
     private val writer=RiskEvaluationSqlWriter(codec)
     private class Ticket(val issuer:Any,val type:DiseaseRiskModelType,val version:String,val vineyard:Long,val block:Long,val disease:Long,
         val time:Long,override val loadedState:DiseaseRiskPersistence.StateLoadResult,input:DiseaseRiskInputResult?,
-        val start:Long?,val end:Long?,val stamp:String,val owner:Long,val consentRevision:Long?,val previousType:String?,val previousPayload:String?):DiseaseRiskInputSnapshot() {
+        val start:Long?,val end:Long?,val stamp:String,val owner:Long,val consentRevision:Long?,val previousType:String?,val previousPayload:String?,val failureReason:com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertInvalidationReason?,val failureWindow:Pair<Long,Long>?,val failureStamp:String?,val failureStreams:List<ObservedRiskGapStream>):DiseaseRiskInputSnapshot() {
         val mutex=Mutex();var consumed=false
         // Freeze the exact mapped/enriched input now, before model execution. Future attempt persistence uses this body.
         private val unavailableInput=input.takeUnless {it is DiseaseRiskInputResult.Success}
@@ -36,8 +36,10 @@ class RoomDiseaseRiskInputSnapshots internal constructor(
         RiskInputSourceStamp(sql).capture(vineyardId,blockId,diseaseId,model.modelType,null,null)
         val loaded=persistence.loadState(vineyardId,blockId,diseaseId,model)
         val canBuild=loaded is DiseaseRiskPersistence.StateLoadResult.Loaded || loaded==DiseaseRiskPersistence.StateLoadResult.NotFound
-        val input=if(canBuild) copyInput(factory.createInput(model.modelType,diseaseId,vineyardId,blockId,calculatedAt,
-            (loaded as? DiseaseRiskPersistence.StateLoadResult.Loaded)?.state)) else null
+        val trace=RiskInputWindowTrace()
+        val input=if(canBuild) copyInput(kotlinx.coroutines.withContext(trace) {factory.createInput(model.modelType,diseaseId,vineyardId,blockId,calculatedAt,
+            (loaded as? DiseaseRiskPersistence.StateLoadResult.Loaded)?.state)}) else null
+        trace.window?.let {require(it.second<=calculatedAt) {"Factory requested a future weather window."}}
         val weather=(input as? DiseaseRiskInputResult.Success)?.input?.hourlyWeather
         val start=weather?.firstOrNull()?.timestamp
         val end=weather?.lastOrNull()?.timestamp?.also { require(it<=Long.MAX_VALUE-3_600_000L) }?.plus(3_600_000L)
@@ -51,7 +53,23 @@ class RoomDiseaseRiskInputSnapshots internal constructor(
         val previous=if(consent?.effective==true) sql.statement("SELECT CAST(state_type AS BLOB),CAST(state_payload AS BLOB) FROM disease_risk_model_state WHERE vineyard_id=?1 AND block_id=?2 AND disease_id=?3 AND model_type=?4") {s ->
             s.bindJournal(arrayOf<Any?>(vineyardId,blockId,diseaseId,model.modelType.name));if(!s.step())null else Pair(s.getBlob(0).decodeToString(throwOnInvalidSequence=true),s.getBlob(1).decodeToString(throwOnInvalidSequence=true)).also {check(!s.step())}
         } else null
-        Ticket(issuer,model.modelType,model.modelVersion,vineyardId,blockId,diseaseId,calculatedAt,loaded,input,start,end,stamp,owner,consent?.takeIf {it.effective}?.revision,previous?.first,previous?.second)
+        val failure=RiskInputGapStore.reason(loaded,input)
+        val failureWindow=trace.window
+        val failureStamp=if(failure!=null) RiskInputSourceStamp(sql).capture(vineyardId,blockId,diseaseId,model.modelType,failureWindow?.first,failureWindow?.second) else null
+        val failureStreams=if(failure!=null) RiskInputGapStore.observe(sql,owner,vineyardId,blockId,diseaseId,model.modelType) else emptyList()
+        Ticket(issuer,model.modelType,model.modelVersion,vineyardId,blockId,diseaseId,calculatedAt,loaded,input,start,end,stamp,owner,consent?.takeIf {it.effective}?.revision,previous?.first,previous?.second,failure,failureWindow,failureStamp,failureStreams)
+    }
+    /** Original owner permit is held by the wrapper; no write while its input reader is leased. */
+    internal suspend fun recordInputFailure(snapshot:DiseaseRiskInputSnapshot,owner:Long,actedAt:Long):Boolean {
+        val ticket=snapshot as? Ticket ?:return false
+        check(ticket.issuer===issuer && ticket.owner==owner)
+        val reason=ticket.failureReason ?:return true
+        return transactions.write {sql ->
+            val window=ticket.failureWindow
+            val fresh=RiskInputSourceStamp(sql).capture(ticket.vineyard,ticket.block,ticket.disease,ticket.type,window?.first,window?.second)
+            if(fresh!=ticket.failureStamp)return@write false
+            RiskInputGapStore.apply(sql,owner,ticket.vineyard,ticket.block,ticket.disease,ticket.type,ticket.time,actedAt,reason,ticket.failureStreams)
+        }
     }
     /** Called after the confined reader has closed, while the original session guard is still held. */
     internal fun automationRow(snapshot:DiseaseRiskInputSnapshot,owner:Long,capturedAt:Long,key:String):List<String?>? {

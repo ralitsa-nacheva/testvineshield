@@ -56,6 +56,7 @@ class SessionBoundDiseaseRiskInputSnapshots internal constructor(
                 }
                 delegate.capture(model, vineyardId, blockId, diseaseId, calculatedAt)
             }
+            check(delegate.recordInputFailure(captured,permit.userId,clock.nowMillis())) {"Risk data changed. Refresh and retry."}
             // Never acquire the writer while the outer reader lease remains held.
             val row=delegate.automationRow(captured,permit.userId,clock.nowMillis(),kotlin.uuid.Uuid.random().toString())
             val completion=if(row!=null)delegate.completionStore(permit.userId,digest) else null

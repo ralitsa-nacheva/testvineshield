@@ -26,6 +26,9 @@ class RoomRiskInputSnapshotIntegrationTest {
             try {
                 val owner=database.userDao().insertUser(UserEntity(email="snapshot@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
                 seedProtectedRestoreGraph(database,owner)
+                val seededStreamKey=database.useReaderConnection {sql ->sql.usePrepared("SELECT stream_key FROM risk_alert_stream") {row ->
+                    check(row.step());row.getText(0).also {assertFalse(row.step(),"Fixture must begin with one declared journal stream")}
+                }}
                 val zone=TimeZone.of("Europe/Sofia")
                 val start=LocalDate(2026,12,1).atStartOfDayIn(zone).toEpochMilliseconds()
                 val time=LocalDate(2026,12,3).atStartOfDayIn(zone).toEpochMilliseconds()+60_000L
@@ -91,7 +94,31 @@ class RoomRiskInputSnapshotIntegrationTest {
                         assertEquals(25.0,freshInput.hourlyWeather.first().temperatureCelsius)
                         database.useReaderConnection {sql ->sql.usePrepared("SELECT outcome FROM risk_alert_attempt") {row ->check(row.step());assertEquals("CAPTURED",row.getText(0));assertFalse(row.step())}}
                         assertTrue(snapshots.commit(fresh,model.evaluate(freshInput,null,time)))
-                        database.useReaderConnection {sql ->sql.usePrepared("SELECT a.outcome,a.evaluation_id,r.evaluation_id FROM risk_alert_attempt a JOIN risk_alert_receipt r ON r.evaluation_id=a.evaluation_id") {row ->check(row.step());assertEquals("COMMITTED",row.getText(0));assertEquals(row.getLong(1),row.getLong(2));assertFalse(row.step())}}
+                        val runtimeStreamKey=database.useReaderConnection {sql ->sql.usePrepared("SELECT a.outcome,a.evaluation_id,r.evaluation_id,r.stream_key FROM risk_alert_attempt a JOIN risk_alert_receipt r ON r.evaluation_id=a.evaluation_id") {row ->
+                            check(row.step());assertEquals("COMMITTED",row.getText(0));assertEquals(row.getLong(1),row.getLong(2))
+                            row.getText(3).also {assertFalse(row.step(),"The single runtime attempt must link exactly one receipt")}
+                        }}
+                        assertNotEquals(seededStreamKey,runtimeStreamKey)
+                        val beforeGapStreams=RoomRiskSnapshotTransactions(database).read {sql ->RiskInputGapStore.observe(sql,owner,100,100,100,model.modelType)}
+                        assertEquals(setOf(seededStreamKey,runtimeStreamKey),beforeGapStreams.map {it.scope.canonicalKey}.toSet())
+                        assertEquals(2,beforeGapStreams.size)
+                        val beforeGap=database.useReaderConnection {sql ->sql.usePrepared("SELECT count(*) FROM disease_risk_evaluation") {check(it.step());it.getLong(0)}}
+                        val missing=snapshots.capture(model,100,100,100,time+86_400_000L)
+                        assertIs<DiseaseRiskInputResult.InsufficientWeather>(missing.inputResult)
+                        RoomRiskSnapshotTransactions(database).read {sql ->
+                            val observed=RiskInputGapStore.observe(sql,owner,100,100,100,model.modelType)
+                            assertEquals(setOf(seededStreamKey,runtimeStreamKey),observed.map {it.scope.canonicalKey}.toSet())
+                            assertEquals(2,observed.size)
+                            val store=RiskAlertJournalStore(object:RiskAlertJournalDatabase {override suspend fun <T> transaction(block:suspend RiskAlertJournalSql.()->T):T=block(sql)},{resourceOwner,actor ->resourceOwner==owner && actor==owner})
+                            for(stream in observed) {
+                                val before=beforeGapStreams.single {it.scope.canonicalKey==stream.scope.canonicalKey}
+                                val uncertain=assertNotNull(store.load(stream.scope,owner));assertTrue(uncertain.coverageUncertain)
+                                assertEquals(before.revision+1,uncertain.revision)
+                                assertEquals(RiskAlertJournalCodec.decodeState(before.body).latest.canonicalKey,uncertain.value.latest.canonicalKey)
+                                assertEquals(com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertInvalidationReason.COVERAGE_GAP,uncertain.inputGap)
+                            }
+                        }
+                        database.useReaderConnection {sql ->sql.usePrepared("SELECT count(*) FROM disease_risk_evaluation") {check(it.step());assertEquals(beforeGap,it.getLong(0))}}
                         val beforeLogout=snapshots.capture(model,100,100,100,time)
                         sessions.clearSession()
                         assertFalse(snapshots.commit(beforeLogout,model.evaluate(freshInput,null,time)))
