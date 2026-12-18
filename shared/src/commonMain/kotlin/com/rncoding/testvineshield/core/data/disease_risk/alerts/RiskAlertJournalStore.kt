@@ -27,14 +27,15 @@ internal class RiskAlertJournalStore(
         require(actedAt >= 0 && inputSnapshot.encodeToByteArray(throwOnInvalidSequence = true).size <= 1_048_576)
         authorize(scope, actorId)
         val current = read(scope)
-        val duplicate = statement("""SELECT length(CAST(assessment_payload AS BLOB)), assessment_payload,
-            length(CAST(input_snapshot AS BLOB)), input_snapshot FROM risk_alert_receipt
+        val duplicate = statement("""SELECT length(CAST(assessment_payload AS BLOB)), CAST(assessment_payload AS BLOB),
+            length(CAST(input_snapshot AS BLOB)), CAST(input_snapshot AS BLOB) FROM risk_alert_receipt
             WHERE stream_key=?1 AND assessment_key=?2""") {
             it.bindJournal(arrayOf(scope.canonicalKey, assessment.canonicalKey))
             if (!it.step()) false else {
-                check(it.getLong(0) <= 524288 && it.getLong(2) <= 1_048_576)
-                check(RiskAlertJournalCodec.decodeAssessment(it.getText(1)).canonicalKey == assessment.canonicalKey)
-                check(it.getText(3) == inputSnapshot) { "Input fingerprint/body conflict" }
+                check(it.getColumnType(0)==1 && it.getColumnType(2)==1 && it.getColumnType(1)==4 && it.getColumnType(3)==4)
+                check(it.getLong(0) in 0..524288 && it.getLong(2) in 0..1_048_576)
+                check(RiskAlertJournalCodec.decodeAssessment(it.getBlob(1).decodeToString(throwOnInvalidSequence=true)).canonicalKey == assessment.canonicalKey)
+                check(it.getBlob(3).decodeToString(throwOnInvalidSequence=true) == inputSnapshot) { "Input fingerprint/body conflict" }
                 check(!it.step()); true
             }
         }

@@ -13,7 +13,7 @@ class RiskInputSnapshotSealiteTest {
   val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"risk-snapshot-${UUID.randomUUID()}");check(root.mkdirs())
   try { SealiteKey.raw(ByteArray(32) { 37 }).use { key -> SealiteDriver(key).use { driver ->
    var first=true;val fixture=object : SQLiteDriver { override fun open(fileName:String)=driver.open(fileName,if(first) { first=false;6 } else 2) }
-   val checks=RiskInputSnapshotChecks(fixture,File(root,"snapshot.db").absolutePath);checks.initialize();action(checks)
+   val checks=RiskInputSnapshotChecks(fixture,File(root,"snapshot.db").absolutePath,AndroidRiskAlertSha256);checks.initialize();action(checks)
   } } }
   finally { check(root.deleteRecursively()) }
  }
@@ -80,4 +80,39 @@ class RiskInputSnapshotSealiteTest {
     @Test fun attemptTableRejectsImpossibleTerminalState() = runTest { runCheck { attemptTableRejectsImpossibleTerminalState() } }
     @Test fun attemptTerminalHistoryUsesAnotherRevisionKey() = runTest { runCheck { attemptTerminalHistoryUsesAnotherRevisionKey() } }
     @Test fun protectionComparisonSupportsHistoryCapsuleBudget() = runTest { runCheck { protectionComparisonSupportsHistoryCapsuleBudget() } }
+
+ @Test fun atomicCompletionPersistsEveryLinkedRow()=runTest { runCheck { atomicCompletionPersistsEveryLinkedRow() } }
+ @Test fun negativeCompletionStoresCursorWithoutEpisode()=runTest { runCheck { negativeCompletionStoresCursorWithoutEpisode() } }
+ @Test fun lowConfidenceCompletionStoresUnavailableCursor()=runTest { runCheck { lowConfidenceCompletionStoresUnavailableCursor() } }
+ @Test fun completionTicketIsSingleUse()=runTest { runCheck { completionTicketIsSingleUse() } }
+ @Test fun foreignCompletionIssuerIsRejected()=runTest { runCheck { foreignCompletionIssuerIsRejected() } }
+ @Test fun duplicateCaptureNeverIssuesExecutionTicket()=runTest { runCheck { duplicateCaptureNeverIssuesExecutionTicket() } }
+ @Test fun completionRejectsWrongResultScope()=runTest { runCheck { completionRejectsWrongResultScope() } }
+ @Test fun completionRejectsWrongResultTime()=runTest { runCheck { completionRejectsWrongResultTime() } }
+ @Test fun revokedConsentOnlyInvalidatesAttempt()=runTest { runCheck { revokedConsentOnlyInvalidatesAttempt() } }
+ @Test fun changedSourceOnlyInvalidatesAttempt()=runTest { runCheck { changedSourceOnlyInvalidatesAttempt() } }
+ @Test fun changedOwnerCannotCompleteOrRewriteAttempt()=runTest { runCheck { changedOwnerCannotCompleteOrRewriteAttempt() } }
+ @Test fun deniedOriginalAuthorityCannotCaptureAttempt()=runTest { runCheck { deniedOriginalAuthorityCannotCaptureAttempt() } }
+ @Test fun deniedOriginalAuthorityCannotCompleteAttempt()=runTest { runCheck { deniedOriginalAuthorityCannotCompleteAttempt() } }
+ @Test fun failureAfterEvaluationRollsBackCompletion()=runTest { runCheck { failureAfterEvaluationRollsBackCompletion() } }
+ @Test fun failureAfterStreamRollsBackCompletion()=runTest { runCheck { failureAfterStreamRollsBackCompletion() } }
+ @Test fun failureAfterReceiptRollsBackCompletion()=runTest { runCheck { failureAfterReceiptRollsBackCompletion() } }
+ @Test fun failureAfterEpisodeRollsBackCompletion()=runTest { runCheck { failureAfterEpisodeRollsBackCompletion() } }
+ @Test fun failureAfterAuditRollsBackCompletion()=runTest { runCheck { failureAfterAuditRollsBackCompletion() } }
+ @Test fun failureAfterTerminalRollsBackCompletion()=runTest { runCheck { failureAfterTerminalRollsBackCompletion() } }
+ @Test fun cancellationAfterReceiptRollsBackCompletion()=runTest { runCheck { cancellationAfterReceiptRollsBackCompletion() } }
+ @Test fun stateAndJournalAreCommittedTogether()=runTest { runCheck { stateAndJournalAreCommittedTogether() } }
+ @Test fun failureAfterStateRollsBackCompletion()=runTest { runCheck { failureAfterStateRollsBackCompletion() } }
+ @Test fun identicalConcurrentCapturesUseOneReceipt()=runTest { runCheck { identicalConcurrentCapturesUseOneReceipt() } }
+ @Test fun digestCollisionCannotOverwriteCanonicalInput()=runTest { runCheck { digestCollisionCannotOverwriteCanonicalInput() } }
+ @Test fun identityExcludesCaptureAndCalculationMetadata()=runTest { runCheck { identityExcludesCaptureAndCalculationMetadata() } }
+ @Test fun identityIncludesPreviousStateSourcePolicyAndConsent()=runTest { runCheck { identityIncludesPreviousStateSourcePolicyAndConsent() } }
+ @Test fun oversizedCanonicalIdentityFailsBeforeAttemptInsert()=runTest { runCheck { oversizedCanonicalIdentityFailsBeforeAttemptInsert() } }
+ @Test fun platformSha256MatchesStandardVectors()=runTest { runCheck { platformSha256MatchesStandardVectors() } }
+ @Test fun badDigestLengthFailsBeforeAttemptInsert()=runTest { runCheck { badDigestLengthFailsBeforeAttemptInsert() } }
+
+ @Test fun changedJournalCursorRejectsDelayedDifferentDecision()=runTest { runCheck { changedJournalCursorRejectsDelayedDifferentDecision() } }
+ @Test fun retryMetadataLinksOriginalCommittedEvaluation()=runTest { runCheck { retryMetadataLinksOriginalCommittedEvaluation() } }
+ @Test fun completionCaptureFailureDoesNotPublishAttempt()=runTest { runCheck { completionCaptureFailureDoesNotPublishAttempt() } }
+ @Test fun canonicalIdentityPreservesUnicodeNulAndMissingState()=runTest { runCheck { canonicalIdentityPreservesUnicodeNulAndMissingState() } }
 }

@@ -16,14 +16,14 @@ import kotlinx.coroutines.*
 import kotlin.test.*
 
 /** No @Test/native initializer: wrappers own disposable SQLite/Sealite files. Not generated Room. */
-internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private val path:String) {
+internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private val path:String,private val digest:RiskAlertSha256) {
     private var active:RiskAlertJournalSql?=null
     private var factoryCalls=0
     private var partial=false
-    private val type=DiseaseRiskModelType.DOWNY_MILDEW_SECONDARY
-    private val version="DOWNY_SECONDARY_GROWCARE_V5"
+    private var type=DiseaseRiskModelType.DOWNY_MILDEW_SECONDARY
+    private var version="DOWNY_SECONDARY_GROWCARE_V5"
     private val model=object : DiseaseRiskModel {
-        override val modelType=type;override val modelVersion=version
+        override val modelType get()=type;override val modelVersion get()=version
         override fun evaluate(input:DiseaseRiskInput,previousState:DiseaseRiskModelState?,calculatedAt:Long)=evaluation()
     }
     private val tx=object : RiskSnapshotTransactions {
@@ -67,7 +67,7 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
         }
         c.execSQL("CREATE TABLE user(user_id INTEGER PRIMARY KEY)")
         c.execSQL("INSERT INTO user VALUES(1),(9)")
-        (RiskAlertConsentSchema.statements+RiskAlertConsentRevocationSchema.statements+RiskAlertAttemptSchema.statements).forEach(c::execSQL)
+        (RiskAlertJournalSchema.statements+RiskAlertConsentSchema.statements+RiskAlertConsentRevocationSchema.statements+RiskAlertAttemptSchema.statements).forEach(c::execSQL)
         c.execSQL("INSERT INTO vineyard(vineyard_id,user_id,latitude,longitude,time_zone) VALUES(2,1,42,23,'UTC'),(20,9,40,22,'UTC')")
         c.execSQL("INSERT INTO block(block_id,vineyard_id) VALUES(3,2)")
         c.execSQL("INSERT INTO disease(disease_id,is_predefined,code) VALUES(4,1,'GRAPE_DOWNY_MILDEW')")
@@ -279,5 +279,126 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
             assertEquals(com.rncoding.testvineshield.core.data.database_protection.ContentVerification.Unsupported,com.rncoding.testvineshield.core.data.database_protection.SQLiteContentVerifier().compare(a,b))
             assertEquals(com.rncoding.testvineshield.core.data.database_protection.ContentVerification.Equal,com.rncoding.testvineshield.core.data.database_protection.SQLiteContentVerifier(4L*1024*1024).compare(a,b))
         }}
+    }
+
+    private var allowCompletion=true
+    private var failAfter:String?=null
+    private var cancelFailure=false
+    private fun completionStore(hash:RiskAlertSha256=digest)=RiskAlertAttemptCompletionStore(object:RiskAlertJournalDatabase {
+        override suspend fun <T> transaction(block:suspend RiskAlertJournalSql.()->T):T=tx.write {connection ->
+            val instrumented=object:RiskAlertJournalSql {
+                override suspend fun <R> statement(sql:String,block:(SQLiteStatement)->R):R {
+                    val result=connection.statement(sql,block)
+                    if(failAfter!=null && sql.startsWith(failAfter!!)) {
+                        if(cancelFailure)throw CancellationException("controlled after write")
+                        error("controlled after write")
+                    }
+                    return result
+                }
+            }
+            block(instrumented)
+        }
+    },{owner,actor ->allowCompletion && owner==actor && owner==1L},hash,DiseaseRiskStateCodec())
+    private fun tableCount(table:String)=driver.open(path).use {c ->c.prepare("SELECT count(*) FROM $table").use {check(it.step());it.getLong(0)}}
+    private fun assertNoCompletionWrites() {for(table in listOf("disease_risk_evaluation","disease_risk_model_state","risk_alert_stream","risk_alert_receipt","risk_alert_episode","risk_alert_audit"))assertEquals(0L,tableCount(table),table)}
+    private suspend fun savedAttempt()=tx.read {RiskAlertAttemptStore().read(it,"00000000-0000-0000-0000-000000000001")}!!
+    suspend fun atomicCompletionPersistsEveryLinkedRow() {
+        consent(true);val store=completionStore();val ticket=assertNotNull(store.capture(attemptRow(),1))
+        assertNoCompletionWrites();assertEquals("CAPTURED",savedAttempt()[18])
+        assertEquals(AttemptCompletionOutcome.COMMITTED,store.complete(ticket,evaluation(),1,86400010))
+        for(table in listOf("disease_risk_evaluation","risk_alert_stream","risk_alert_receipt","risk_alert_episode","risk_alert_audit"))assertEquals(1L,tableCount(table),table)
+        val row=savedAttempt();assertEquals("COMMITTED",row[18]);assertEquals("2",row[17]);assertEquals("86400010",row[19]);assertEquals("1",row[20])
+        val history=tx.read {captureRiskAttemptHistory(it,1,10,4194304)}.single();assertEquals(row,RiskAttemptHistoryCodec.cells(history.body))
+    }
+    suspend fun negativeCompletionStoresCursorWithoutEpisode() {
+        consent(true);val store=completionStore();val ticket=assertNotNull(store.capture(attemptRow(),1));val low=evaluation().copy(result=evaluation().result.copy(riskLevel=DiseaseRiskLevel.LOW,event=null))
+        assertEquals(AttemptCompletionOutcome.COMMITTED,store.complete(ticket,low,1,86400010));assertEquals(1L,tableCount("risk_alert_stream"));assertEquals(1L,tableCount("risk_alert_receipt"));assertEquals(0L,tableCount("risk_alert_episode"))
+    }
+    suspend fun lowConfidenceCompletionStoresUnavailableCursor() {
+        consent(true);val store=completionStore();val ticket=assertNotNull(store.capture(attemptRow(),1))
+        assertEquals(AttemptCompletionOutcome.COMMITTED,store.complete(ticket,evaluation().copy(result=evaluation().result.copy(confidence=DiseaseRiskConfidence.LOW)),1,86400010));assertEquals(0L,tableCount("risk_alert_episode"));assertEquals(1L,tableCount("risk_alert_receipt"))
+    }
+    suspend fun completionTicketIsSingleUse() {consent(true);val store=completionStore();val t=assertNotNull(store.capture(attemptRow(),1));assertEquals(AttemptCompletionOutcome.COMMITTED,store.complete(t,evaluation(),1,86400010));assertEquals(AttemptCompletionOutcome.REJECTED,store.complete(t,evaluation(),1,86400011));assertEquals(1L,count())}
+    suspend fun foreignCompletionIssuerIsRejected() {consent(true);val store=completionStore();val t=assertNotNull(store.capture(attemptRow(),1));assertEquals(AttemptCompletionOutcome.REJECTED,completionStore().complete(t,evaluation(),1,86400010));assertNoCompletionWrites();assertEquals(AttemptCompletionOutcome.COMMITTED,store.complete(t,evaluation(),1,86400010))}
+    suspend fun duplicateCaptureNeverIssuesExecutionTicket() {consent(true);val store=completionStore();val row=attemptRow();assertNotNull(store.capture(row,1));assertNull(store.capture(row,1));assertNoCompletionWrites()}
+    suspend fun completionRejectsWrongResultScope() {consent(true);val store=completionStore();val t=assertNotNull(store.capture(attemptRow(),1));assertFailsWith<IllegalArgumentException>{store.complete(t,evaluation().copy(result=evaluation().result.copy(blockId=30)),1,86400010)};assertNoCompletionWrites();assertEquals("CAPTURED",savedAttempt()[18])}
+    suspend fun completionRejectsWrongResultTime() {consent(true);val store=completionStore();val t=assertNotNull(store.capture(attemptRow(),1));assertFailsWith<IllegalArgumentException>{store.complete(t,evaluation().copy(result=evaluation().result.copy(calculatedAt=86400002)),1,86400010)};assertNoCompletionWrites()}
+    suspend fun revokedConsentOnlyInvalidatesAttempt() {consent(true);val store=completionStore();val t=assertNotNull(store.capture(attemptRow(),1));consent(false,1);assertEquals(AttemptCompletionOutcome.INVALIDATED,store.complete(t,evaluation(),1,86400010));assertNoCompletionWrites();assertEquals("INVALIDATED",savedAttempt()[18])}
+    suspend fun changedSourceOnlyInvalidatesAttempt() {consent(true);val store=completionStore();val t=assertNotNull(store.capture(attemptRow(),1));mutate("UPDATE weather_history SET temperature_2m=21 WHERE weather_id=1");assertEquals(AttemptCompletionOutcome.INVALIDATED,store.complete(t,evaluation(),1,86400010));assertNoCompletionWrites();assertEquals("INVALIDATED",savedAttempt()[18])}
+    suspend fun changedOwnerCannotCompleteOrRewriteAttempt() {consent(true);val store=completionStore();val t=assertNotNull(store.capture(attemptRow(),1));mutate("UPDATE vineyard SET user_id=9 WHERE vineyard_id=2");assertFails {store.complete(t,evaluation(),1,86400010)};assertNoCompletionWrites();assertEquals("CAPTURED",savedAttempt()[18])}
+    suspend fun deniedOriginalAuthorityCannotCaptureAttempt() {consent(true);val store=completionStore();val row=attemptRow();allowCompletion=false;assertFails {store.capture(row,1)};assertEquals(0L,attempts());assertNoCompletionWrites()}
+    suspend fun deniedOriginalAuthorityCannotCompleteAttempt() {consent(true);val store=completionStore();val t=assertNotNull(store.capture(attemptRow(),1));allowCompletion=false;assertFails {store.complete(t,evaluation(),1,86400010)};assertNoCompletionWrites();assertEquals("CAPTURED",savedAttempt()[18])}
+    private suspend fun rollbackCompletion(prefix:String,cancel:Boolean=false) {
+        consent(true);val store=completionStore();val t=assertNotNull(store.capture(attemptRow(),1));failAfter=prefix;cancelFailure=cancel
+        if(cancel)assertFailsWith<CancellationException>{store.complete(t,evaluation(),1,86400010)} else assertFailsWith<IllegalStateException>{store.complete(t,evaluation(),1,86400010)}
+        assertNoCompletionWrites();assertEquals("CAPTURED",savedAttempt()[18]);assertEquals(AttemptCompletionOutcome.REJECTED,store.complete(t,evaluation(),1,86400011))
+    }
+    suspend fun failureAfterEvaluationRollsBackCompletion()=rollbackCompletion("INSERT INTO disease_risk_evaluation")
+    suspend fun failureAfterStreamRollsBackCompletion()=rollbackCompletion("INSERT INTO risk_alert_stream")
+    suspend fun failureAfterReceiptRollsBackCompletion()=rollbackCompletion("INSERT INTO risk_alert_receipt")
+    suspend fun failureAfterEpisodeRollsBackCompletion()=rollbackCompletion("INSERT INTO risk_alert_episode")
+    suspend fun failureAfterAuditRollsBackCompletion()=rollbackCompletion("INSERT INTO risk_alert_audit")
+    suspend fun failureAfterTerminalRollsBackCompletion()=rollbackCompletion("UPDATE risk_alert_attempt SET revision=2")
+    suspend fun cancellationAfterReceiptRollsBackCompletion()=rollbackCompletion("INSERT INTO risk_alert_receipt",true)
+    suspend fun stateAndJournalAreCommittedTogether() {
+        type=DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS;version="UC_DAVIS_GUBLER_THOMAS_HOURLY_REVISED_V2"
+        mutate("UPDATE disease_risk_monitoring_configuration SET model_type='POWDERY_MILDEW_UC_DAVIS'");consent(true)
+        val store=completionStore();val t=assertNotNull(store.capture(attemptRow(),1));val e=evaluation().copy(result=evaluation().result.copy(event=DiseaseRiskEvent.CONIDIAL_RISK_UPDATED),nextState=com.rncoding.testvineshield.core.domain.disease_risk.powdery.PowderyMildewRiskState(true,60,0,kotlinx.datetime.LocalDate(1970,1,1)))
+        assertEquals(AttemptCompletionOutcome.COMMITTED,store.complete(t,e,1,86400010));assertEquals(1L,tableCount("disease_risk_model_state"));assertEquals(1L,tableCount("risk_alert_receipt"))
+    }
+    suspend fun failureAfterStateRollsBackCompletion() {
+        type=DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS;version="UC_DAVIS_GUBLER_THOMAS_HOURLY_REVISED_V2"
+        mutate("UPDATE disease_risk_monitoring_configuration SET model_type='POWDERY_MILDEW_UC_DAVIS'");consent(true)
+        val store=completionStore();val t=assertNotNull(store.capture(attemptRow(),1));failAfter="INSERT INTO disease_risk_model_state"
+        val e=evaluation().copy(result=evaluation().result.copy(event=DiseaseRiskEvent.CONIDIAL_RISK_UPDATED),nextState=com.rncoding.testvineshield.core.domain.disease_risk.powdery.PowderyMildewRiskState(true,60,0,kotlinx.datetime.LocalDate(1970,1,1)))
+        assertFailsWith<IllegalStateException>{store.complete(t,e,1,86400010)};assertNoCompletionWrites();assertEquals("CAPTURED",savedAttempt()[18])
+    }
+    suspend fun identicalConcurrentCapturesUseOneReceipt() {
+        consent(true);val store=completionStore();val a=attemptRow();val b=a.toMutableList().also {it[0]="00000000-0000-0000-0000-000000000002"}
+        val one=assertNotNull(store.capture(a,1));val two=assertNotNull(store.capture(b,1))
+        assertEquals(AttemptCompletionOutcome.COMMITTED,store.complete(one,evaluation(),1,86400010));assertEquals(AttemptCompletionOutcome.DUPLICATE,store.complete(two,evaluation(),1,86400011));assertEquals(1L,count());assertEquals(1L,tableCount("risk_alert_receipt"));assertEquals(2L,attempts())
+    }
+    suspend fun digestCollisionCannotOverwriteCanonicalInput() {
+        consent(true);val collision=RiskAlertSha256 {ByteArray(32)};val store=completionStore(collision);val first=attemptRow();val a=assertNotNull(store.capture(first,1));assertEquals(AttemptCompletionOutcome.COMMITTED,store.complete(a,evaluation(),1,86400010))
+        mutate("UPDATE weather_history SET temperature_2m=21 WHERE weather_id=1")
+        val second=attemptRow().toMutableList().also {it[0]="00000000-0000-0000-0000-000000000002"};val b=assertNotNull(store.capture(second,1))
+        assertFailsWith<IllegalStateException>{store.complete(b,evaluation(),1,86400011)};assertEquals(1L,count());assertEquals(1L,tableCount("risk_alert_receipt"));assertEquals("CAPTURED",tx.read {RiskAlertAttemptStore().read(it,second[0]!!)}!![18])
+    }
+    suspend fun identityExcludesCaptureAndCalculationMetadata() {consent(true);val row=attemptRow();val other=row.toMutableList().also {it[0]="00000000-0000-0000-0000-000000000002";it[9]="86400004";it[10]="86400003"};val f=RiskAttemptIdentityFactory(digest);assertEquals(f.create(row,"generation-1"),f.create(other,"generation-1"))}
+    suspend fun identityIncludesPreviousStateSourcePolicyAndConsent() {
+        consent(true);val row=attemptRow();val f=RiskAttemptIdentityFactory(digest);val original=f.create(row,"generation-1")
+        for(i in listOf(7,8,14,16)) {val changed=row.toMutableList();when(i) {7 ->changed[i]="next-policy";8 ->changed[i]="2";14 ->changed[i]=row[i]+"x";16 ->{changed[15]="state";changed[16]="{}"}}
+            assertNotEquals(original.fingerprint,f.create(changed,"generation-1").fingerprint)
+        }
+        assertNotEquals(original.scope,f.create(row,"generation-2").scope)
+    }
+    suspend fun oversizedCanonicalIdentityFailsBeforeAttemptInsert() {consent(true);val row=attemptRow().toMutableList().also {it[14]="risk-input-source-v2;"+"x".repeat(1_048_540)};assertFailsWith<IllegalArgumentException>{completionStore().capture(row,1)};assertEquals(0L,attempts());assertNoCompletionWrites()}
+    suspend fun platformSha256MatchesStandardVectors() {
+        val f=RiskAttemptIdentityFactory(digest)
+        assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",f.hash(byteArrayOf()))
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",f.hash("abc".encodeToByteArray()))
+        assertEquals("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0",f.hash("a".repeat(1_000_000).encodeToByteArray()))
+    }
+    suspend fun badDigestLengthFailsBeforeAttemptInsert() {consent(true);assertFailsWith<IllegalStateException>{completionStore(RiskAlertSha256 {ByteArray(31)}).capture(attemptRow(),1)};assertEquals(0L,attempts())}
+
+    suspend fun changedJournalCursorRejectsDelayedDifferentDecision() {
+        consent(true);val store=completionStore();val row=attemptRow();val other=row.toMutableList().also {it[0]="00000000-0000-0000-0000-000000000002"}
+        val a=assertNotNull(store.capture(row,1));val b=assertNotNull(store.capture(other,1));assertEquals(AttemptCompletionOutcome.COMMITTED,store.complete(a,evaluation(),1,86400010))
+        val low=evaluation().copy(result=evaluation().result.copy(riskLevel=DiseaseRiskLevel.LOW,event=null))
+        assertEquals(AttemptCompletionOutcome.INVALIDATED,store.complete(b,low,1,86400011));assertEquals(1L,count());assertEquals(1L,tableCount("risk_alert_receipt"));assertEquals("INVALIDATED",tx.read {RiskAlertAttemptStore().read(it,other[0]!!)}!![18])
+    }
+    suspend fun retryMetadataLinksOriginalCommittedEvaluation() {
+        consent(true);val store=completionStore();val row=attemptRow();val other=row.toMutableList().also {it[0]="00000000-0000-0000-0000-000000000002";it[9]="86400004";it[10]="86400003"}
+        val a=assertNotNull(store.capture(row,1));val b=assertNotNull(store.capture(other,1));assertEquals(AttemptCompletionOutcome.COMMITTED,store.complete(a,evaluation(),1,86400010))
+        assertEquals(AttemptCompletionOutcome.DUPLICATE,store.complete(b,evaluation().copy(result=evaluation().result.copy(calculatedAt=86400003)),1,86400011));assertEquals(1L,count())
+        val prior=savedAttempt();val retry=tx.read {RiskAlertAttemptStore().read(it,other[0]!!)}!!;assertEquals(prior[20],retry[20]);assertEquals("86400003",retry[10])
+    }
+    suspend fun completionCaptureFailureDoesNotPublishAttempt() {
+        consent(true);val row=attemptRow();failAfter="INSERT INTO risk_alert_attempt";assertFailsWith<IllegalStateException>{completionStore().capture(row,1)};assertEquals(0L,attempts());assertNoCompletionWrites()
+    }
+    suspend fun canonicalIdentityPreservesUnicodeNulAndMissingState() {
+        consent(true);val row=attemptRow().toMutableList().also {it[14]=it[14]+"\u0000Лоза🌱"};val f=RiskAttemptIdentityFactory(digest);val a=f.create(row,"generation-1")
+        assertTrue(a.body.contains("\\u0000"));assertEquals(a,f.create(row.toList(),"generation-1"))
+        val state=row.toMutableList().also {it[15]="state";it[16]="null"};assertNotEquals(a.fingerprint,f.create(state,"generation-1").fingerprint)
     }
 }
