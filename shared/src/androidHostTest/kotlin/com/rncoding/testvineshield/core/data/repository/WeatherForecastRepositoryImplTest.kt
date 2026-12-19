@@ -107,10 +107,10 @@ class WeatherForecastRepositoryImplTest {
         val historyRemote=mockk<WeatherRemoteDataSource>(); val historyMapper=mockk<com.rncoding.testvineshield.core.data.local.mappers.WeatherHistoryMapper>()
         val response=WeatherResponseFixtures.response()
         coEvery { cache.begin(10,42.7,23.3,"Europe/Sofia","history",any()) } returns WeatherCacheRequest(10,1,"generation","history-token","history",42.7,23.3,"Europe/Sofia",fetchedAt)
-        coEvery { cache.completeHistory(any(),any(),any()) } returns 0
+        coEvery { cache.completeHistoryPreservingGenerated(any(),any(),any()) } returns 0
         coEvery { historyRemote.fetchWeather(42.7,23.3,"Europe/Sofia") } coAnswers { entered.complete(Unit); release.await(); response }
         every { historyMapper.weatherDtoToEntity(response,10,any()) } returns emptyList()
-        val history=WeatherHistoryRepositoryImpl(historyRemote,vineyard,historyMapper,cache,coordinator)
+        val history=WeatherHistoryRepositoryImpl(historyRemote,vineyard,historyMapper,cache,HostWeatherHistoryWriteAccess(cache),com.rncoding.testvineshield.core.data.time.SystemAppClock(),coordinator)
         val forecast=WeatherForecastRepositoryImpl(remote,vineyard,mapper,cache,coordinator)
         val first=async { history.refreshWeatherHistory(10,42.7,23.3) }; entered.await()
         val second=async { forecast.refreshForecast(10,42.7,23.3,fetchedAt) }; runCurrent()

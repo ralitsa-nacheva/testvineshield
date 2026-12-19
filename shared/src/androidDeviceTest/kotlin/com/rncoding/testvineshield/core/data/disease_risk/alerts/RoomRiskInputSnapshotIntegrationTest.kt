@@ -308,4 +308,51 @@ class RoomRiskInputSnapshotIntegrationTest {
             io.github.pasichdev.sealite.SealiteDriver(key).use {driver ->checkPreservingWeatherCompletion(driver)}
         }
     }
+    private suspend fun checkWeatherRepositoryAuthority(driver:androidx.sqlite.SQLiteDriver) {
+        withContext(Dispatchers.IO) {
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val root=File(context.cacheDir,"room-weather-authority-${UUID.randomUUID()}");check(root.mkdirs())
+            val database=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,File(root,"authority.db").absolutePath),driver)
+            try {
+                val owner=database.userDao().insertUser(UserEntity(email="weather-authority@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
+                seedProtectedRestoreGraph(database,owner)
+                val type=DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS
+                val evaluation=assertNotNull(database.diseaseRiskDao().getLatestEvaluation(100,100,100,type.name))
+                val tx=RoomRiskSnapshotTransactions(database)
+                tx.write {it.execute("UPDATE vineyard SET latitude=42,longitude=23,time_zone='UTC' WHERE vineyard_id=100")}
+                database.diseaseRiskDao().upsertEvaluation(evaluation)
+                tx.write {it.execute("UPDATE risk_alert_receipt SET evaluation_id=?1",evaluation.evaluationId)}
+                val sessions=com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(owner)
+                var calls=0;var reloginDuringHttp=false
+                val remote=object:com.rncoding.testvineshield.core.data.datasource.WeatherRemoteDataSource {
+                    override suspend fun fetchWeather(latitude:Double,longitude:Double,timeZone:String):com.rncoding.testvineshield.core.data.remote.dto.WeatherDto {
+                        calls++
+                        // This must be possible during HTTP: no session guard/Room writer is held.
+                        if(reloginDuringHttp) {sessions.clearSession();sessions.createSession(owner)}
+                        // Unix zero is invalid under the network contract; use a completed positive hour.
+                        return com.rncoding.testvineshield.core.data.remote.WeatherResponseFixtures.response(1,3_600L).copy(latitude=42.0,longitude=23.0,timezone="UTC")
+                    }
+                    override suspend fun fetchWeatherForecast(latitude:Double,longitude:Double,timeZone:String):com.rncoding.testvineshield.core.data.remote.dto.WeatherDto=error("No forecast request expected")
+                }
+                val repository=com.rncoding.testvineshield.core.data.repository.WeatherHistoryRepositoryImpl(remote,database.vineyardDao(),com.rncoding.testvineshield.core.data.local.mappers.WeatherHistoryMapper(),database.weatherCacheDao(),database,sessions,com.rncoding.testvineshield.core.data.time.SystemAppClock())
+                val firstRefresh=repository.refreshWeatherHistory(100,42.0,23.0)
+                assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<*>>(firstRefresh,"Initial authorized weather refresh failed: $firstRefresh")
+                assertEquals(1,calls)
+                database.useReaderConnection {c ->c.usePrepared("SELECT evaluation_id FROM risk_alert_receipt") {check(it.step());assertEquals(evaluation.evaluationId,it.getLong(0))}}
+                val before=tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type)}
+                reloginDuringHttp=true
+                val denied=assertIs<com.rncoding.testvineshield.core.domain.error.Result.Error<*>>(repository.refreshWeatherHistory(100,42.0,23.0))
+                assertEquals(com.rncoding.testvineshield.core.domain.error.AuthError.NoActiveSession,denied.error);assertEquals(2,calls)
+                assertEquals(before,tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type)})
+                assertEquals("started",database.weatherCacheDao().status(100,"history")!!.state)
+                sessions.clearSession()
+                assertIs<com.rncoding.testvineshield.core.domain.error.Result.Error<*>>(repository.refreshWeatherHistory(100,42.0,23.0));assertEquals(2,calls)
+            } finally {database.close();check(root.deleteRecursively())}
+        }
+    }
+    @Test fun weatherRepositoryRetainsOriginalAuthorityAcrossHttp():Unit=runBlocking {checkWeatherRepositoryAuthority(androidx.sqlite.driver.bundled.BundledSQLiteDriver())}
+    @Test fun keyedWeatherRepositoryRetainsOriginalAuthorityAcrossHttp():Unit=runBlocking {
+        io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->io.github.pasichdev.sealite.SealiteDriver(key).use {checkWeatherRepositoryAuthority(it)}}
+    }
+
 }

@@ -49,7 +49,8 @@ class WeatherHistoryRepositoryImplHostTest {
         remoteDataSource = remoteDataSource,
         vineyardDao = vineyardDao,
         cacheDao = store,
-        weatherHistoryMapper = mapper
+        weatherHistoryMapper = mapper, writes = HostWeatherHistoryWriteAccess(store),
+        clock = com.rncoding.testvineshield.core.data.time.SystemAppClock()
     )
 
     private val vineyardId = 10L
@@ -58,7 +59,7 @@ class WeatherHistoryRepositoryImplHostTest {
     private val timeZone = "Europe/Sofia"
 
     private fun stubTimeZone() {
-        coEvery { store.completeHistory(any(),any(),any()) } returns 0
+        coEvery { store.completeHistoryPreservingGenerated(any(),any(),any()) } returns 0
         coEvery { store.begin(vineyardId,latitude,longitude,timeZone,"history",any()) } returns
             WeatherCacheRequest(vineyardId,1,"generation","token","history",latitude,longitude,timeZone,1)
         coEvery {
@@ -253,7 +254,7 @@ class WeatherHistoryRepositoryImplHostTest {
         stubMapping(response, entities)
 
         coEvery {
-            store.completeHistory(any(),entities,any())
+            store.completeHistoryPreservingGenerated(any(),entities,any())
         } returns 2
 
         val result = repository.refreshWeatherHistory(
@@ -271,7 +272,7 @@ class WeatherHistoryRepositoryImplHostTest {
         assertTrue(refresh.hasNewWeather)
 
         coVerify(exactly = 1) {
-            store.completeHistory(any(),entities,any())
+            store.completeHistoryPreservingGenerated(any(),entities,any())
         }
     }
 
@@ -288,7 +289,7 @@ class WeatherHistoryRepositoryImplHostTest {
         stubMapping(response, entities)
 
         coEvery {
-            store.completeHistory(any(),entities,any())
+            store.completeHistoryPreservingGenerated(any(),entities,any())
         } throws CancellationException("Insert cancelled")
 
         assertFailsWith<CancellationException> {
@@ -404,7 +405,7 @@ class WeatherHistoryRepositoryImplHostTest {
         stubMapping(response, entities)
 
         coEvery {
-            store.completeHistory(any(),entities,any())
+            store.completeHistoryPreservingGenerated(any(),entities,any())
         } throws IllegalStateException("Database unavailable")
 
         val result = repository.refreshWeatherHistory(
@@ -503,6 +504,28 @@ class WeatherHistoryRepositoryImplHostTest {
         coVerify(exactly = 0) {
             remoteDataSource.fetchWeather(any(), any(), any())
         }
+    }
+
+    @Test fun missingOriginalAuthorityStopsBeforeNetwork()=runBlocking {
+        stubTimeZone()
+        val access=mockk<com.rncoding.testvineshield.core.data.disease_risk.alerts.WeatherHistoryWriteAccess>()
+        coEvery {access.begin(any(),any(),any(),any())} throws com.rncoding.testvineshield.core.data.disease_risk.alerts.WeatherHistoryAuthorityUnavailable()
+        val subject=WeatherHistoryRepositoryImpl(remoteDataSource,vineyardDao,mapper,store,access,com.rncoding.testvineshield.core.data.time.SystemAppClock())
+        val error=assertIs<Result.Error<*>>(subject.refreshWeatherHistory(vineyardId,latitude,longitude)).error
+        assertEquals(com.rncoding.testvineshield.core.domain.error.AuthError.NoActiveSession,error)
+        coVerify(exactly=0){remoteDataSource.fetchWeather(any(),any(),any())}
+    }
+    @Test fun deniedCompletionAndCleanupRetainTypedAuthorityError()=runBlocking {
+        stubTimeZone();val response=weatherResponse();stubRemote(response);stubMapping(response,emptyList())
+        val access=mockk<com.rncoding.testvineshield.core.data.disease_risk.alerts.WeatherHistoryWriteAccess>()
+        val ticket=object:com.rncoding.testvineshield.core.data.disease_risk.alerts.PreparedWeatherHistoryWrite(){override val request=WeatherCacheRequest(vineyardId,1,"generation","token","history",latitude,longitude,timeZone,1)}
+        coEvery {access.begin(any(),any(),any(),any())} returns ticket
+        coEvery {access.complete(ticket,any(),any())} throws com.rncoding.testvineshield.core.data.disease_risk.alerts.WeatherHistoryAuthorityUnavailable()
+        coEvery {access.fail(ticket,any())} throws com.rncoding.testvineshield.core.data.disease_risk.alerts.WeatherHistoryAuthorityUnavailable()
+        val subject=WeatherHistoryRepositoryImpl(remoteDataSource,vineyardDao,mapper,store,access,com.rncoding.testvineshield.core.data.time.SystemAppClock())
+        assertEquals(com.rncoding.testvineshield.core.domain.error.AuthError.NoActiveSession,assertIs<Result.Error<*>>(subject.refreshWeatherHistory(vineyardId,latitude,longitude)).error)
+        coVerify(exactly=1){access.complete(ticket,any(),any())}
+        coVerify(exactly=1){access.fail(ticket,any())}
     }
 
 }

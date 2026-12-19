@@ -478,7 +478,8 @@ val commonModule =
                 weatherHistoryMapper = get(),
                 cacheDao = get(),
                 refreshCoordinator = get(),
-                evaluationCoordinator = get()
+                evaluationCoordinator = get(),
+                database = get<VineshieldDatabase>(), sessions = get(), clock = get()
             )
         }
 
