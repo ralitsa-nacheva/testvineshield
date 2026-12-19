@@ -314,4 +314,36 @@ class RiskInputSnapshotSealiteTest {
  @Test fun weatherAuthorityCancellationRollsBackOriginalWork():Unit=runTest {runCheck {weatherAuthorityCancellationRollsBackOriginalWork()}}
  @Test fun weatherAuthorityFailureCodeIsBounded():Unit=runTest {runCheck {weatherAuthorityFailureCodeIsBounded()}}
  @Test fun weatherAuthorityExpiryDuringHttpStopsCompletion():Unit=runTest {runCheck {weatherAuthorityExpiryDuringHttpStopsCompletion()}}
+
+ @Test fun contextPlannerSelectsOwnedVineyard()=runTest { runCheck { contextPlannerSelectsOwnedVineyard() } }
+ @Test fun contextPlannerSelectsOwnedBlockOnly()=runTest { runCheck { contextPlannerSelectsOwnedBlockOnly() } }
+ @Test fun contextPlannerIncludesSiblingForVineyard()=runTest { runCheck { contextPlannerIncludesSiblingForVineyard() } }
+ @Test fun contextPlannerNoScopesHasExplicitEmptyPlan()=runTest { runCheck { contextPlannerNoScopesHasExplicitEmptyPlan() } }
+ @Test fun contextPlannerKeepsStreamAfterConfigurationRemoval()=runTest { runCheck { contextPlannerKeepsStreamAfterConfigurationRemoval() } }
+ @Test fun contextPlannerKeepsPendingAfterConfigurationRemoval()=runTest { runCheck { contextPlannerKeepsPendingAfterConfigurationRemoval() } }
+ @Test fun contextPlannerIncludesStateWithoutConfiguration()=runTest { runCheck { contextPlannerIncludesStateWithoutConfiguration() } }
+ @Test fun contextPlannerIncludesConsentWithoutConfiguration()=runTest { runCheck { contextPlannerIncludesConsentWithoutConfiguration() } }
+ @Test fun contextPlannerIncludesDisabledConfiguration()=runTest { runCheck { contextPlannerIncludesDisabledConfiguration() } }
+ @Test fun contextPlannerRejectsForeignVineyardOwner()=runTest { runCheck { contextPlannerRejectsForeignVineyardOwner() } }
+ @Test fun contextPlannerRejectsMissingVineyard()=runTest { runCheck { contextPlannerRejectsMissingVineyard() } }
+ @Test fun contextPlannerRejectsWrongBlockParent()=runTest { runCheck { contextPlannerRejectsWrongBlockParent() } }
+ @Test fun contextPlannerRejectsUnavailableCandidateBlock()=runTest { runCheck { contextPlannerRejectsUnavailableCandidateBlock() } }
+ @Test fun contextPlannerRejectsForeignPrivateDisease()=runTest { runCheck { contextPlannerRejectsForeignPrivateDisease() } }
+ @Test fun contextPlannerAcceptsOwnedPrivateDisease()=runTest { runCheck { contextPlannerAcceptsOwnedPrivateDisease() } }
+ @Test fun contextPlannerRejectsUnknownModel()=runTest { runCheck { contextPlannerRejectsUnknownModel() } }
+ @Test fun contextPlannerRejectsMalformedModelUtf8()=runTest { runCheck { contextPlannerRejectsMalformedModelUtf8() } }
+ @Test fun contextPlannerRejectsOversizedModelBeforeDecoding()=runTest { runCheck { contextPlannerRejectsOversizedModelBeforeDecoding() } }
+ @Test fun contextPlannerRejectsMalformedStream()=runTest { runCheck { contextPlannerRejectsMalformedStream() } }
+ @Test fun contextPlannerRejectsOversizedStreamBeforeDecoding()=runTest { runCheck { contextPlannerRejectsOversizedStreamBeforeDecoding() } }
+ @Test fun contextPlannerRejectsStreamKeyPayloadMismatch()=runTest { runCheck { contextPlannerRejectsStreamKeyPayloadMismatch() } }
+ @Test fun contextPlannerRejectsForeignHistoryOwner()=runTest { runCheck { contextPlannerRejectsForeignHistoryOwner() } }
+ @Test fun contextPlannerRejectsForeignPendingOwner()=runTest { runCheck { contextPlannerRejectsForeignPendingOwner() } }
+ @Test fun contextPlannerRejectsScopeOverflowWithoutWrites()=runTest { runCheck { contextPlannerRejectsScopeOverflowWithoutWrites() } }
+ @Test fun contextPlannerDeduplicatesAllScopeSources()=runTest { runCheck { contextPlannerDeduplicatesAllScopeSources() } }
+ @Test fun contextPlannerDoesNotReadUnselectedSiblingPayload()=runTest { runCheck { contextPlannerDoesNotReadUnselectedSiblingPayload() } }
+ @Test fun contextPlannerIgnoresOtherVineyardRows()=runTest { runCheck { contextPlannerIgnoresOtherVineyardRows() } }
+ @Test fun contextPlannerIsReadOnly()=runTest { runCheck { contextPlannerIsReadOnly() } }
+ @Test fun contextPlannerTerminalAttemptsDoNotAddCandidates()=runTest { runCheck { contextPlannerTerminalAttemptsDoNotAddCandidates() } }
+ @Test fun contextPlannerRejectsInvalidIds()=runTest { runCheck { contextPlannerRejectsInvalidIds() } }
+ @Test fun contextPlannerCancellationLeavesSourcesUnchanged()=runTest { runCheck { contextPlannerCancellationLeavesSourcesUnchanged() } }
 }

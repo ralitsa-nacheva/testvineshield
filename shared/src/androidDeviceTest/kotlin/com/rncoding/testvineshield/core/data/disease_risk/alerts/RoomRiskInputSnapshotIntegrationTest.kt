@@ -355,4 +355,36 @@ class RoomRiskInputSnapshotIntegrationTest {
         io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->io.github.pasichdev.sealite.SealiteDriver(key).use {checkWeatherRepositoryAuthority(it)}}
     }
 
+
+    private suspend fun checkContextImpactSelection(driver:androidx.sqlite.SQLiteDriver) {
+        withContext(Dispatchers.IO) {
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val root=File(context.cacheDir,"room-context-plan-${UUID.randomUUID()}");check(root.mkdirs())
+            val database=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,File(root,"context.db").absolutePath),driver)
+            try {
+                val owner=database.userDao().insertUser(UserEntity(email="context-plan@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
+                seedProtectedRestoreGraph(database,owner)
+                val tx=RoomRiskSnapshotTransactions(database)
+                val expected=RiskSourceMutationScope(100,100,100,DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS)
+                val selected=tx.write {RiskContextMutationPlanner.select(it,owner,100)}
+                assertEquals(listOf(expected),selected.scopes);assertEquals(1,selected.selectedStreams)
+                assertEquals(selected,tx.read {RiskContextMutationPlanner.select(it,owner,100,100)})
+                val before=database.useReaderConnection {c ->c.usePrepared("SELECT revision,payload FROM risk_alert_stream") {check(it.step());Pair(it.getLong(0),it.getText(1))}}
+                tx.write {sql ->
+                    sql.execute("DELETE FROM disease_risk_monitoring_configuration")
+                    sql.execute("DELETE FROM disease_risk_model_state")
+                }
+                val historical=tx.write {RiskContextMutationPlanner.select(it,owner,100)}
+                assertEquals(listOf(expected),historical.scopes);assertEquals(1,historical.selectedStreams)
+                assertFails {tx.read {RiskContextMutationPlanner.select(it,owner,100,999)}}
+                assertFails {tx.read {RiskContextMutationPlanner.select(it,owner+1,100)}}
+                database.useReaderConnection {c ->c.usePrepared("SELECT revision,payload FROM risk_alert_stream") {check(it.step());assertEquals(before,Pair(it.getLong(0),it.getText(1)));assertFalse(it.step())}}
+            } finally {database.close();check(root.deleteRecursively())}
+        }
+    }
+    @Test fun contextImpactSelectionSharesGeneratedRoomConnection():Unit=runBlocking {checkContextImpactSelection(androidx.sqlite.driver.bundled.BundledSQLiteDriver())}
+    @Test fun keyedContextImpactSelectionSharesGeneratedRoomConnection():Unit=runBlocking {
+        io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->io.github.pasichdev.sealite.SealiteDriver(key).use {checkContextImpactSelection(it)}}
+    }
+
 }

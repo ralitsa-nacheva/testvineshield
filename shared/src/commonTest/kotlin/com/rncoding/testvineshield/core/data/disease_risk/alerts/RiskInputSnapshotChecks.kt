@@ -886,4 +886,39 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
 
     suspend fun weatherAuthorityExpiryDuringHttpStopsCompletion() {val access=weatherAccess();val ticket=prepareWeather(access);sessionRecord=sessionRecord!!.copy(expiresAt=50);assertFailsWith<WeatherHistoryAuthorityUnavailable>{commitWeather(access,ticket)};assertEquals(0,weatherCommitCalls);assertEquals("started",weatherState())}
 
+
+    private suspend fun contextPlan(owner:Long=1,vineyard:Long=2,block:Long?=null)=tx.read {RiskContextMutationPlanner.select(it,owner,vineyard,block)}
+    private fun contextSibling() {mutate("INSERT INTO block(block_id,vineyard_id) VALUES(30,2)");mutate("INSERT INTO disease_risk_monitoring_configuration VALUES(2,30,4,'BOTRYTIS','1970-01-01',0)")}
+    suspend fun contextPlannerSelectsOwnedVineyard() {val p=contextPlan();assertEquals(listOf(RiskSourceMutationScope(2,3,4,type)),p.scopes);assertEquals(0,p.selectedStreams);assertEquals(0L,p.pendingAttempts)}
+    suspend fun contextPlannerSelectsOwnedBlockOnly() {contextSibling();assertEquals(listOf(3L),contextPlan(block=3).scopes.map {it.blockId})}
+    suspend fun contextPlannerIncludesSiblingForVineyard() {contextSibling();assertEquals(listOf(3L,30L),contextPlan().scopes.map {it.blockId})}
+    suspend fun contextPlannerNoScopesHasExplicitEmptyPlan() {mutate("DELETE FROM disease_risk_monitoring_configuration");val p=contextPlan();assertTrue(p.scopes.isEmpty());assertEquals(0,p.selectedStreams);assertEquals(0L,p.pendingAttempts)}
+    suspend fun contextPlannerKeepsStreamAfterConfigurationRemoval() {activeGapSeries();mutate("DELETE FROM disease_risk_monitoring_configuration");mutate("DELETE FROM risk_alert_consent");val p=contextPlan();assertEquals(1,p.scopes.size);assertEquals(1,p.selectedStreams);assertEquals(1L,gapSeries().revision)}
+    suspend fun contextPlannerKeepsPendingAfterConfigurationRemoval() {consent(true);capture(bound(sessionManager()));mutate("DELETE FROM disease_risk_monitoring_configuration");mutate("DELETE FROM risk_alert_consent");val p=contextPlan();assertEquals(1,p.scopes.size);assertEquals(1L,p.pendingAttempts);assertEquals(0,p.selectedStreams)}
+    suspend fun contextPlannerIncludesStateWithoutConfiguration() {mutate("DELETE FROM disease_risk_monitoring_configuration");mutate("INSERT INTO disease_risk_model_state VALUES(2,3,4,'DOWNY_MILDEW_SECONDARY','v','x','{}',99)");assertEquals(1,contextPlan().scopes.size)}
+    suspend fun contextPlannerIncludesConsentWithoutConfiguration() {consent(true);mutate("DELETE FROM disease_risk_monitoring_configuration");assertEquals(1,contextPlan().scopes.size)}
+    suspend fun contextPlannerIncludesDisabledConfiguration() {mutate("UPDATE disease_risk_monitoring_configuration SET enabled=0");assertEquals(1,contextPlan().scopes.size)}
+    suspend fun contextPlannerRejectsForeignVineyardOwner() {assertFails {contextPlan(owner=9)}}
+    suspend fun contextPlannerRejectsMissingVineyard() {assertFails {contextPlan(vineyard=999)}}
+    suspend fun contextPlannerRejectsWrongBlockParent() {mutate("INSERT INTO block(block_id,vineyard_id) VALUES(99,20)");assertFails {contextPlan(block=99)}}
+    suspend fun contextPlannerRejectsUnavailableCandidateBlock() {mutate("INSERT INTO disease_risk_monitoring_configuration VALUES(2,999,4,'BOTRYTIS','1970-01-01',0)");assertFails {contextPlan()}}
+    suspend fun contextPlannerRejectsForeignPrivateDisease() {mutate("INSERT INTO workspace VALUES(9,9)");mutate("UPDATE disease SET is_predefined=0,workspace_id=9 WHERE disease_id=4");assertFails {contextPlan()}}
+    suspend fun contextPlannerAcceptsOwnedPrivateDisease() {mutate("INSERT INTO workspace VALUES(8,1)");mutate("UPDATE disease SET is_predefined=0,workspace_id=8 WHERE disease_id=4");assertEquals(1,contextPlan().scopes.size)}
+    suspend fun contextPlannerRejectsUnknownModel() {mutate("UPDATE disease_risk_monitoring_configuration SET model_type='UNKNOWN'");assertFails {contextPlan()}}
+    suspend fun contextPlannerRejectsMalformedModelUtf8() {mutate("UPDATE disease_risk_monitoring_configuration SET model_type=CAST(X'80' AS TEXT)");assertFails {contextPlan()}}
+    suspend fun contextPlannerRejectsOversizedModelBeforeDecoding() {mutate("UPDATE disease_risk_monitoring_configuration SET model_type=printf('%.*c',129,'x')");assertFails {contextPlan()}}
+    suspend fun contextPlannerRejectsMalformedStream() {activeGapSeries();mutate("UPDATE risk_alert_stream SET payload='malformed'");assertFails {contextPlan()};assertEquals(1L,count())}
+    suspend fun contextPlannerRejectsOversizedStreamBeforeDecoding() {activeGapSeries();mutate("UPDATE risk_alert_stream SET payload=printf('%.*c',524289,'x')");assertFails {contextPlan()};assertEquals(1L,count())}
+    suspend fun contextPlannerRejectsStreamKeyPayloadMismatch() {activeGapSeries();mutate("UPDATE risk_alert_stream SET stream_key='other-key'");assertFails {contextPlan()}}
+    suspend fun contextPlannerRejectsForeignHistoryOwner() {activeGapSeries();mutate("UPDATE risk_alert_stream SET owner_id=9");assertFails {contextPlan()}}
+    suspend fun contextPlannerRejectsForeignPendingOwner() {consent(true);capture(bound(sessionManager()));mutate("UPDATE risk_alert_attempt SET owner_id=9");assertFails {contextPlan()}}
+    suspend fun contextPlannerRejectsScopeOverflowWithoutWrites() {for(i in 10..137){mutate("INSERT INTO block(block_id,vineyard_id) VALUES($i,2)");mutate("INSERT INTO disease_risk_monitoring_configuration VALUES(2,$i,4,'BOTRYTIS','1970-01-01',0)")};assertFails {contextPlan()};assertNoCompletionWrites()}
+    suspend fun contextPlannerDeduplicatesAllScopeSources() {val service=activeGapSeries();capture(service);val p=contextPlan();assertEquals(1,p.scopes.size);assertEquals(1,p.selectedStreams);assertEquals(1L,p.pendingAttempts)}
+    suspend fun contextPlannerDoesNotReadUnselectedSiblingPayload() {activeGapSeries();contextSibling();mutate("UPDATE risk_alert_stream SET payload='malformed'");assertEquals(listOf(30L),contextPlan(block=30).scopes.map {it.blockId})}
+    suspend fun contextPlannerIgnoresOtherVineyardRows() {mutate("INSERT INTO disease_risk_monitoring_configuration VALUES(20,999,4,'UNKNOWN','1970-01-01',0)");assertEquals(1,contextPlan().scopes.size)}
+    suspend fun contextPlannerIsReadOnly() {val service=activeGapSeries();capture(service);val before=gapSeries();val counts=listOf("risk_alert_attempt","risk_alert_receipt","risk_alert_audit","disease_risk_evaluation").map {tableCount(it)};contextPlan();val after=gapSeries();assertEquals(before.revision,after.revision);assertEquals(before.inputGap,after.inputGap);assertEquals(RiskAlertJournalCodec.encodeState(before.value),RiskAlertJournalCodec.encodeState(after.value));assertEquals(counts,listOf("risk_alert_attempt","risk_alert_receipt","risk_alert_audit","disease_risk_evaluation").map {tableCount(it)});assertEquals(1L,attemptCount("CAPTURED"))}
+    suspend fun contextPlannerTerminalAttemptsDoNotAddCandidates() {seedPendingAttempts();restartReconciler().reconcile();mutate("DELETE FROM disease_risk_monitoring_configuration");mutate("DELETE FROM risk_alert_consent");val p=contextPlan();assertTrue(p.scopes.isEmpty());assertEquals(0L,p.pendingAttempts)}
+    suspend fun contextPlannerRejectsInvalidIds() {assertFailsWith<IllegalArgumentException>{contextPlan(owner=0)};assertFailsWith<IllegalArgumentException>{contextPlan(vineyard=0)};assertFailsWith<IllegalArgumentException>{contextPlan(block=0)}}
+    suspend fun contextPlannerCancellationLeavesSourcesUnchanged() {assertFailsWith<CancellationException>{withContext(Job().also {it.cancel()}) {contextPlan()}};assertEquals(1L,tableCount("disease_risk_monitoring_configuration"));assertNoCompletionWrites()}
+
 }
