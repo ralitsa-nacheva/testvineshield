@@ -243,4 +243,26 @@ class RiskInputSnapshotSealiteTest {
  @Test fun monitoringDraftMissingDiseaseHasTypedOutcome():Unit=runTest {runCheck {monitoringDraftMissingDiseaseHasTypedOutcome()}}
  @Test fun monitoringDraftDoesNotUseForeignCustomCatalogueCode():Unit=runTest {runCheck {monitoringDraftDoesNotUseForeignCustomCatalogueCode()}}
  @Test fun monitoringDraftOwnerMustMatchSession():Unit=runTest {runCheck {monitoringDraftOwnerMustMatchSession()}}
+ @Test fun weatherPlannerSelectsRealRangeAndFirstSuccess():Unit=runTest {runCheck {weatherPlannerSelectsRealRangeAndFirstSuccess()}}
+ @Test fun weatherPlannerPriorSuccessIsRetained():Unit=runTest {runCheck {weatherPlannerPriorSuccessIsRetained()}}
+ @Test fun weatherPlannerStaleTokenReturnsNoPlan():Unit=runTest {runCheck {weatherPlannerStaleTokenReturnsNoPlan()}}
+ @Test fun weatherPlannerStaleGenerationReturnsNoPlan():Unit=runTest {runCheck {weatherPlannerStaleGenerationReturnsNoPlan()}}
+ @Test fun weatherPlannerChangedOwnerReturnsNoPlan():Unit=runTest {runCheck {weatherPlannerChangedOwnerReturnsNoPlan()}}
+ @Test fun weatherPlannerChangedLocationReturnsNoPlan():Unit=runTest {runCheck {weatherPlannerChangedLocationReturnsNoPlan()}}
+ @Test fun weatherPlannerStatusContextMismatchReturnsNoPlan():Unit=runTest {runCheck {weatherPlannerStatusContextMismatchReturnsNoPlan()}}
+ @Test fun weatherPlannerFinishedRequestCannotBeReused():Unit=runTest {runCheck {weatherPlannerFinishedRequestCannotBeReused()}}
+ @Test fun weatherPlannerRejectsForeignActorBeforeSelection():Unit=runTest {runCheck {weatherPlannerRejectsForeignActorBeforeSelection()}}
+ @Test fun weatherPlannerRejectsForecastRequest():Unit=runTest {runCheck {weatherPlannerRejectsForecastRequest()}}
+ @Test fun weatherPlannerRejectsDuplicateIncomingHours():Unit=runTest {runCheck {weatherPlannerRejectsDuplicateIncomingHours()}}
+ @Test fun weatherPlannerRejectsIncompleteFutureHour():Unit=runTest {runCheck {weatherPlannerRejectsIncompleteFutureHour()}}
+ @Test fun weatherPlannerRejectsNegativeTimestamp():Unit=runTest {runCheck {weatherPlannerRejectsNegativeTimestamp()}}
+ @Test fun weatherPlannerEmptyInputHasNoInventedWindow():Unit=runTest {runCheck {weatherPlannerEmptyInputHasNoInventedWindow()}}
+ @Test fun weatherPlannerIncludesStreamAfterConfigurationRemoval():Unit=runTest {runCheck {weatherPlannerIncludesStreamAfterConfigurationRemoval()}}
+ @Test fun weatherPlannerIncludesPendingWithoutConfigOrStream():Unit=runTest {runCheck {weatherPlannerIncludesPendingWithoutConfigOrStream()}}
+ @Test fun weatherPlannerDeduplicatesConfigStreamAndPendingScopes():Unit=runTest {runCheck {weatherPlannerDeduplicatesConfigStreamAndPendingScopes()}}
+ @Test fun weatherPlannerNoRelevantScopesIsAnEmptyPlan():Unit=runTest {runCheck {weatherPlannerNoRelevantScopesIsAnEmptyPlan()}}
+ @Test fun weatherPlannerRejectsMalformedStreamPayload():Unit=runTest {runCheck {weatherPlannerRejectsMalformedStreamPayload()}}
+ @Test fun weatherPlannerRejectsUnknownPendingModelType():Unit=runTest {runCheck {weatherPlannerRejectsUnknownPendingModelType()}}
+ @Test fun weatherPlannerRejectsUnavailableParentScope():Unit=runTest {runCheck {weatherPlannerRejectsUnavailableParentScope()}}
+ @Test fun weatherPlannerRejectsScopeOverflowWithoutWriting():Unit=runTest {runCheck {weatherPlannerRejectsScopeOverflowWithoutWriting()}}
 }

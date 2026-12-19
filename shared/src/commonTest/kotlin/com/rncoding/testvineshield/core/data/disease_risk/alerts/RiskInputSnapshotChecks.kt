@@ -757,4 +757,30 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     suspend fun monitoringDraftDoesNotUseForeignCustomCatalogueCode() {mutate("INSERT INTO workspace VALUES(9,9)");mutate("INSERT INTO disease(disease_id,is_predefined,workspace_id,code) VALUES(5,0,9,'grape_botrytis')");assertEquals(MonitoringDraftSaveOutcome.DISEASE_UNAVAILABLE,monitoringWriter().saveBotrytisDraft(1,2,3,kotlinx.datetime.LocalDate(1970,1,1)))}
     suspend fun monitoringDraftOwnerMustMatchSession() {addBotrytis();assertFails {monitoringWriter().saveBotrytisDraft(9,2,3,kotlinx.datetime.LocalDate(1970,1,1))};assertEquals(1L,tableCount("disease_risk_monitoring_configuration"))}
 
+    private fun weatherRequest()=com.rncoding.testvineshield.core.data.local.database.daos.WeatherCacheRequest(2,1,"generation-1","request-token","history",42.0,23.0,"UTC",100)
+    private fun seedWeatherRequest(previous:Long?=null) {mutate("DELETE FROM weather_cache_status WHERE vineyard_id=2");mutate("INSERT INTO weather_cache_status(vineyard_id,kind,generation,token,state,attempted_at,succeeded_at,hours,latitude,longitude,time_zone) VALUES(2,'history','generation-1','request-token','started',100,${previous ?: "NULL"},0,42,23,'UTC')")}
+    private suspend fun weatherPlan(times:List<Long> =listOf(0,3600000),request:com.rncoding.testvineshield.core.data.local.database.daos.WeatherCacheRequest=weatherRequest(),owner:Long=1)=tx.read {RiskWeatherMutationPlanner.select(it,request,owner,times,86400020)}
+    suspend fun weatherPlannerSelectsRealRangeAndFirstSuccess() {seedWeatherRequest();val p=weatherPlan()!!;assertTrue(p.firstSuccess);assertEquals(2,p.incomingHours);assertEquals(0L,p.selectedStart);assertEquals(7200000L,p.selectedEnd);assertEquals(listOf(RiskSourceMutationScope(2,3,4,type,0,7200000)),p.scopes)}
+    suspend fun weatherPlannerPriorSuccessIsRetained() {seedWeatherRequest(99);assertFalse(weatherPlan()!!.firstSuccess)}
+    suspend fun weatherPlannerStaleTokenReturnsNoPlan() {seedWeatherRequest();assertNull(weatherPlan(request=weatherRequest().copy(token="other")))}
+    suspend fun weatherPlannerStaleGenerationReturnsNoPlan() {seedWeatherRequest();mutate("UPDATE weather_source SET generation='other'");assertNull(weatherPlan())}
+    suspend fun weatherPlannerChangedOwnerReturnsNoPlan() {seedWeatherRequest();mutate("UPDATE vineyard SET user_id=9 WHERE vineyard_id=2");assertNull(weatherPlan())}
+    suspend fun weatherPlannerChangedLocationReturnsNoPlan() {seedWeatherRequest();mutate("UPDATE vineyard SET latitude=41 WHERE vineyard_id=2");assertNull(weatherPlan())}
+    suspend fun weatherPlannerStatusContextMismatchReturnsNoPlan() {seedWeatherRequest();mutate("UPDATE weather_cache_status SET longitude=22");assertNull(weatherPlan())}
+    suspend fun weatherPlannerFinishedRequestCannotBeReused() {seedWeatherRequest();mutate("UPDATE weather_cache_status SET state='succeeded'");assertNull(weatherPlan())}
+    suspend fun weatherPlannerRejectsForeignActorBeforeSelection() {seedWeatherRequest();assertFails {weatherPlan(owner=9)}}
+    suspend fun weatherPlannerRejectsForecastRequest() {seedWeatherRequest();assertFails {weatherPlan(request=weatherRequest().copy(kind="forecast"))}}
+    suspend fun weatherPlannerRejectsDuplicateIncomingHours() {seedWeatherRequest();assertFails {weatherPlan(listOf(0,0))}}
+    suspend fun weatherPlannerRejectsIncompleteFutureHour() {seedWeatherRequest();assertFails {weatherPlan(listOf(86400000))}}
+    suspend fun weatherPlannerRejectsNegativeTimestamp() {seedWeatherRequest();assertFails {weatherPlan(listOf(-1))}}
+    suspend fun weatherPlannerEmptyInputHasNoInventedWindow() {seedWeatherRequest();val p=weatherPlan(emptyList())!!;assertNull(p.selectedStart);assertNull(p.selectedEnd);assertNull(p.scopes.single().weatherStart);assertTrue(p.firstSuccess)}
+    suspend fun weatherPlannerIncludesStreamAfterConfigurationRemoval() {activeGapSeries();mutate("DELETE FROM disease_risk_monitoring_configuration");seedWeatherRequest();assertEquals(1,weatherPlan()!!.scopes.size);assertFalse(gapSeries().coverageUncertain);assertEquals(1L,gapSeries().revision)}
+    suspend fun weatherPlannerIncludesPendingWithoutConfigOrStream() {consent(true);capture(bound(sessionManager()));mutate("DELETE FROM disease_risk_monitoring_configuration");seedWeatherRequest();assertEquals(1,weatherPlan()!!.scopes.size);assertEquals(1L,attemptCount("CAPTURED"));assertNoCompletionWrites()}
+    suspend fun weatherPlannerDeduplicatesConfigStreamAndPendingScopes() {val service=activeGapSeries();capture(service);seedWeatherRequest();assertEquals(1,weatherPlan()!!.scopes.size);assertEquals(1L,gapSeries().revision);assertEquals(1L,attemptCount("CAPTURED"))}
+    suspend fun weatherPlannerNoRelevantScopesIsAnEmptyPlan() {mutate("DELETE FROM disease_risk_monitoring_configuration");seedWeatherRequest();assertTrue(weatherPlan()!!.scopes.isEmpty());assertNoCompletionWrites()}
+    suspend fun weatherPlannerRejectsMalformedStreamPayload() {activeGapSeries();seedWeatherRequest();mutate("UPDATE risk_alert_stream SET payload='malformed'");assertFails {weatherPlan()};assertEquals(1L,count())}
+    suspend fun weatherPlannerRejectsUnknownPendingModelType() {consent(true);capture(bound(sessionManager()));mutate("DELETE FROM disease_risk_monitoring_configuration");mutate("UPDATE risk_alert_attempt SET model_type='UNKNOWN'");seedWeatherRequest();assertFails {weatherPlan()}}
+    suspend fun weatherPlannerRejectsUnavailableParentScope() {mutate("INSERT INTO disease_risk_monitoring_configuration VALUES(2,999,4,'BOTRYTIS','1970-01-01',0)");seedWeatherRequest();assertFails {weatherPlan()}}
+    suspend fun weatherPlannerRejectsScopeOverflowWithoutWriting() {for(i in 10..137){mutate("INSERT INTO block(block_id,vineyard_id) VALUES($i,2)");mutate("INSERT INTO disease_risk_monitoring_configuration VALUES(2,$i,4,'BOTRYTIS','1970-01-01',0)")};seedWeatherRequest();assertFails {weatherPlan()};assertEquals(0L,attempts());assertNoCompletionWrites()}
+
 }

@@ -227,4 +227,25 @@ class RoomRiskInputSnapshotIntegrationTest {
         }
     }
 
+    @Test fun weatherCandidatePlannerReadsGeneratedRoomWithoutInvalidation():Unit=runBlocking {
+        withContext(Dispatchers.IO) {
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val root=File(context.cacheDir,"room-weather-plan-${UUID.randomUUID()}");check(root.mkdirs())
+            val database=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,File(root,"weather-plan.db").absolutePath))
+            try {
+                val owner=database.userDao().insertUser(UserEntity(email="weather-plan@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
+                seedProtectedRestoreGraph(database,owner)
+                val tx=RoomRiskSnapshotTransactions(database)
+                tx.write {it.execute("UPDATE vineyard SET latitude=42,longitude=23,time_zone='UTC' WHERE vineyard_id=100")}
+                val now=System.currentTimeMillis()
+                val request=assertNotNull(database.weatherCacheDao().begin(100,42.0,23.0,"UTC","history",now))
+                val before=database.useReaderConnection {c ->c.usePrepared("SELECT revision,payload FROM risk_alert_stream") {check(it.step());Pair(it.getLong(0),it.getText(1))}}
+                val plan=tx.read {RiskWeatherMutationPlanner.select(it,request,owner,listOf(0,3600000),now)}!!
+                assertEquals(1,plan.scopes.size);assertEquals(100L,plan.scopes.single().blockId);assertEquals(0L,plan.selectedStart);assertEquals(7200000L,plan.selectedEnd)
+                database.useReaderConnection {c ->c.usePrepared("SELECT revision,payload FROM risk_alert_stream") {check(it.step());assertEquals(before,Pair(it.getLong(0),it.getText(1)));assertFalse(it.step())}}
+                tx.read {assertNull(RiskWeatherMutationPlanner.select(it,request.copy(token="stale"),owner,listOf(0),now))}
+            } finally {database.close();check(root.deleteRecursively())}
+        }
+    }
+
 }
