@@ -160,6 +160,8 @@ internal class RiskAlertJournalStore(
                     "INVALIDATE:COVERAGE_GAP" ->RiskAlertInvalidationReason.COVERAGE_GAP
                     "INVALIDATE:CONFIGURATION_CHANGED" ->RiskAlertInvalidationReason.CONFIGURATION_CHANGED
                     "INVALIDATE:MODEL_CHANGED" ->RiskAlertInvalidationReason.MODEL_CHANGED
+                    "INVALIDATE:EVIDENCE_REVISED" ->RiskAlertInvalidationReason.EVIDENCE_REVISED
+                    "INVALIDATE:WEATHER_REPLACED" ->RiskAlertInvalidationReason.WEATHER_REPLACED
                     else ->null
                 }
             }

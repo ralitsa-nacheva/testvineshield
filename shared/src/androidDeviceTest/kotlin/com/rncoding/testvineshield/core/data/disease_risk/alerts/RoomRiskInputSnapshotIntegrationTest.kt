@@ -167,4 +167,28 @@ class RoomRiskInputSnapshotIntegrationTest {
             } finally {database.close();check(root.deleteRecursively())}
         }
     }
+    @Test fun sourceMutationKernelSharesGeneratedRoomWriter():Unit=runBlocking {
+        withContext(Dispatchers.IO) {
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val root=File(context.cacheDir,"room-source-mutation-${UUID.randomUUID()}");check(root.mkdirs())
+            val database=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,File(root,"source.db").absolutePath))
+            try {
+                val owner=database.userDao().insertUser(UserEntity(email="source-mutation@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
+                seedProtectedRestoreGraph(database,owner)
+                val tx=RoomRiskSnapshotTransactions(database)
+                val selected=database.useReaderConnection {c ->c.usePrepared("SELECT vineyard_id,block_id,disease_id,model_type FROM disease_risk_monitoring_configuration LIMIT 1") {s ->check(s.step());RiskSourceMutationScope(s.getLong(0),s.getLong(1),s.getLong(2),DiseaseRiskModelType.valueOf(s.getText(3)))}}
+                val result=tx.write {sql ->RiskSourceMutationStore.mutate(sql,owner,owner,listOf(selected),RiskSourceMutationKind.HOST_EVIDENCE,System.currentTimeMillis()) {same ->
+                    same.execute("UPDATE vineyard SET elevation=COALESCE(elevation,0)+1 WHERE vineyard_id=?1",selected.vineyardId)
+                }}
+                assertEquals(1,result.changedScopes);assertEquals(1,result.invalidatedStreams);assertEquals(0L,result.invalidatedAttempts)
+                tx.read {sql ->
+                    val stream=RiskInputGapStore.observe(sql,owner,selected.vineyardId,selected.blockId,selected.diseaseId,selected.modelType).single()
+                    val journal=RiskAlertJournalStore(object:RiskAlertJournalDatabase {override suspend fun <T> transaction(block:suspend RiskAlertJournalSql.()->T):T=block(sql)},{o,a ->o==owner && a==owner})
+                    val stored=assertNotNull(journal.load(stream.scope,owner));assertTrue(stored.coverageUncertain)
+                    assertEquals(com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertInvalidationReason.EVIDENCE_REVISED,stored.inputGap)
+                }
+            } finally {database.close();check(root.deleteRecursively())}
+        }
+    }
+
 }
