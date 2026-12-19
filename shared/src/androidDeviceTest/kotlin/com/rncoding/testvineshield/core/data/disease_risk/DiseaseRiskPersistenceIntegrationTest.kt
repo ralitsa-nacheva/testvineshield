@@ -352,7 +352,8 @@ class DiseaseRiskPersistenceIntegrationTest {
             val repository =
                 DiseaseRiskMonitoringConfigurationRepositoryImpl(
                     dao = database.diseaseRiskMonitoringConfigurationDao(),
-                    coordinator = DiseaseRiskEvaluationCoordinator()
+                    coordinator = DiseaseRiskEvaluationCoordinator(), database = database,
+                    sessions = riskTestSessionManager(testIds.userId), clock = com.rncoding.testvineshield.core.data.time.SystemAppClock()
                 )
 
             val modelType =
@@ -435,7 +436,8 @@ class DiseaseRiskPersistenceIntegrationTest {
             val repository =
                 DiseaseRiskMonitoringConfigurationRepositoryImpl(
                     dao = database.diseaseRiskMonitoringConfigurationDao(),
-                    coordinator = DiseaseRiskEvaluationCoordinator()
+                    coordinator = DiseaseRiskEvaluationCoordinator(), database = database,
+                    sessions = riskTestSessionManager(ids.userId), clock = com.rncoding.testvineshield.core.data.time.SystemAppClock()
                 )
 
             val enabledConfiguration =

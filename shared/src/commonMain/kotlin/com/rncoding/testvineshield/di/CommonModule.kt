@@ -452,8 +452,8 @@ val commonModule =
 
         single<DiseaseRiskMonitoringConfigurationRepository> {
             DiseaseRiskMonitoringConfigurationRepositoryImpl(
-                dao = get(),
-                coordinator = get()
+                dao = get(), coordinator = get(), database = get<VineshieldDatabase>(),
+                sessions = get(), clock = get()
             )
         }
         single<com.rncoding.testvineshield.core.domain.repository.LocationMetadataRepository> { com.rncoding.testvineshield.core.data.repository.LocationMetadataRepositoryImpl(get()) }

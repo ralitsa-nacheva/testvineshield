@@ -35,7 +35,7 @@ class WeatherCachePresentationIntegrationTest {
             val dao = db.diseaseRiskMonitoringConfigurationDao()
             dao.upsertConfiguration(DiseaseRiskMonitoringConfigurationEntity(10,20,70,"POWDERY_MILDEW_UC_DAVIS","2026-11-01",false))
             dao.upsertConfiguration(DiseaseRiskMonitoringConfigurationEntity(10,20,70,"BOTRYTIS","2026-10-01",true))
-            val repo = DiseaseRiskMonitoringConfigurationRepositoryImpl(dao,DiseaseRiskEvaluationCoordinator())
+            val repo = DiseaseRiskMonitoringConfigurationRepositoryImpl(dao,DiseaseRiskEvaluationCoordinator(),db,com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(1),com.rncoding.testvineshield.core.data.time.SystemAppClock())
             val rows = repo.observeConfigurationsForVineyard(10).first()
             assertEquals(listOf("BOTRYTIS","POWDERY_MILDEW_UC_DAVIS"), rows.map { it.modelType.name })
             assertEquals(listOf(true,false), rows.map { it.enabled })

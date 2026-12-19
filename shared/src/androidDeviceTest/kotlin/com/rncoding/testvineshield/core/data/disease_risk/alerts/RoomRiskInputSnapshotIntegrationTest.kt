@@ -65,7 +65,7 @@ class RoomRiskInputSnapshotIntegrationTest {
                 val codec=DiseaseRiskStateCodec()
                 val persistence=DefaultDiseaseRiskPersistence(database.diseaseRiskDao(),codec,database)
                 val factory=DiseaseRiskInputFactoryImpl(
-                    DiseaseRiskMonitoringConfigurationRepositoryImpl(database.diseaseRiskMonitoringConfigurationDao(),DiseaseRiskEvaluationCoordinator()),
+                    DiseaseRiskMonitoringConfigurationRepositoryImpl(database.diseaseRiskMonitoringConfigurationDao(),DiseaseRiskEvaluationCoordinator(),database,com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(owner),com.rncoding.testvineshield.core.data.time.SystemAppClock()),
                     DefaultDiseaseRiskVineyardContextProvider(database.vineyardDao()),DefaultDiseaseRiskWeatherWindowPolicy(),weather,
                     DefaultDiseaseRiskHostContextProvider(database.blockDao(),database.diseaseOccurrenceDao()))
                 val sessions=com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(owner)
@@ -186,6 +186,42 @@ class RoomRiskInputSnapshotIntegrationTest {
                     val journal=RiskAlertJournalStore(object:RiskAlertJournalDatabase {override suspend fun <T> transaction(block:suspend RiskAlertJournalSql.()->T):T=block(sql)},{o,a ->o==owner && a==owner})
                     val stored=assertNotNull(journal.load(stream.scope,owner));assertTrue(stored.coverageUncertain)
                     assertEquals(com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertInvalidationReason.EVIDENCE_REVISED,stored.inputGap)
+                }
+            } finally {database.close();check(root.deleteRecursively())}
+        }
+    }
+
+    @Test fun monitoringRepositoryInvalidatesInsideGeneratedRoomTransaction():Unit=runBlocking {
+        withContext(Dispatchers.IO) {
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val root=File(context.cacheDir,"room-monitoring-binding-${UUID.randomUUID()}");check(root.mkdirs())
+            val database=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,File(root,"monitoring.db").absolutePath))
+            try {
+                val owner=database.userDao().insertUser(UserEntity(email="monitoring-binding@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
+                seedProtectedRestoreGraph(database,owner)
+                val repo=DiseaseRiskMonitoringConfigurationRepositoryImpl(database.diseaseRiskMonitoringConfigurationDao(),DiseaseRiskEvaluationCoordinator(),database,com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(owner),com.rncoding.testvineshield.core.data.time.SystemAppClock())
+                val config=repo.getEnabledConfigurationsForVineyard(100).single()
+                val tx=RoomRiskSnapshotTransactions(database)
+                tx.write {sql ->
+                    val scope=com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertConsentScope(owner,100,100,100,config.modelType,"fixture-model",config.monitoringStartDate)
+                    assertEquals(ConsentWriteOutcome.APPLIED,RiskAlertConsentStore().decide(sql,scope,owner,0,true,99).outcome)
+                }
+                suspend fun stored()=tx.read {sql ->
+                    val stream=RiskInputGapStore.observe(sql,owner,100,100,100,config.modelType).single()
+                    RiskAlertJournalStore(object:RiskAlertJournalDatabase {override suspend fun <T> transaction(block:suspend RiskAlertJournalSql.()->T):T=block(sql)},{o,a ->o==owner && a==owner}).load(stream.scope,owner)!!
+                }
+                val before=stored();repo.saveConfiguration(config.copy(enabled=false))
+                val changed=stored();assertEquals(before.revision+1,changed.revision);assertTrue(changed.coverageUncertain)
+                assertEquals(com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertInvalidationReason.CONFIGURATION_CHANGED,changed.inputGap)
+                assertEquals(before.value.latest.canonicalKey,changed.value.latest.canonicalKey)
+                database.useReaderConnection {c ->c.usePrepared("SELECT enabled,updated_by,last_action FROM risk_alert_consent") {s ->check(s.step());assertEquals(0L,s.getLong(0));assertTrue(s.isNull(1));assertEquals("MONITORING_CHANGED",s.getText(2));assertFalse(s.step())}}
+                repo.saveConfiguration(config.copy(enabled=false));assertEquals(changed.revision,stored().revision)
+                repo.deleteConfiguration(100,100,100,config.modelType)
+                assertNull(repo.getConfiguration(100,100,100,config.modelType));assertEquals(changed.revision+1,stored().revision)
+                database.useReaderConnection {c ->
+                    c.usePrepared("SELECT count(*) FROM disease_risk_evaluation") {check(it.step());assertEquals(1L,it.getLong(0))}
+                    c.usePrepared("SELECT count(*) FROM risk_alert_receipt") {check(it.step());assertEquals(1L,it.getLong(0))}
+                    c.usePrepared("SELECT count(*) FROM disease_risk_model_state") {check(it.step());assertEquals(0L,it.getLong(0))}
                 }
             } finally {database.close();check(root.deleteRecursively())}
         }
