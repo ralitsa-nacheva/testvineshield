@@ -14,6 +14,11 @@ data class WeatherCacheCoverage(val first: Long?,val last: Long?,val count: Int)
 
 @Dao
 interface WeatherCacheDao {
+    companion object {
+        const val CLEAR_UNLINKED_EVALUATIONS = """DELETE FROM disease_risk_evaluation WHERE vineyard_id=:id AND evaluation_id NOT IN (
+        SELECT evaluation_id FROM risk_alert_receipt WHERE evaluation_id IS NOT NULL
+        UNION SELECT evaluation_id FROM risk_alert_attempt WHERE evaluation_id IS NOT NULL)"""
+    }
     @Query("SELECT * FROM vineyard WHERE vineyard_id=:id LIMIT 1")
     suspend fun vineyard(id: Long): VineyardEntity?
     @Query("SELECT generation FROM weather_source WHERE vineyard_id=:id")
@@ -29,7 +34,7 @@ interface WeatherCacheDao {
     fun observeHistory(id: Long,start: Long): Flow<List<WeatherHistoryEntity>>
     @Query("SELECT w.* FROM weather_history w JOIN weather_history_source p ON p.weather_id=w.weather_id JOIN weather_source g ON g.vineyard_id=w.vineyard_id AND g.generation=p.generation WHERE w.vineyard_id=:id ORDER BY w.timestamp DESC LIMIT 1")
     fun observeLatestHistory(id: Long): Flow<WeatherHistoryEntity?>
-    @Query("SELECT w.* FROM weather_history w JOIN weather_history_source p ON p.weather_id=w.weather_id JOIN weather_source g ON g.vineyard_id=w.vineyard_id AND g.generation=p.generation WHERE w.vineyard_id=:id AND w.timestamp>=:start AND w.timestamp<:end ORDER BY w.timestamp")
+    @Query("SELECT w.* FROM weather_history w JOIN weather_history_source p ON p.weather_id=w.weather_id JOIN weather_source g ON g.vineyard_id=w.vineyard_id AND g.generation=p.generation WHERE w.vineyard_id=:id AND w.timestamp>=:start AND w.timestamp<:end ORDER BY w.timestamp LIMIT 50001")
     suspend fun riskWindow(id: Long,start: Long,end: Long): List<WeatherHistoryEntity>
     @Query("SELECT w.* FROM weather_forecast w JOIN weather_cache_status s ON s.vineyard_id=w.vineyard_id AND s.kind='forecast' JOIN weather_source g ON g.vineyard_id=s.vineyard_id AND g.generation=s.generation WHERE w.vineyard_id=:id AND s.succeeded_at IS NOT NULL ORDER BY w.timestamp")
     fun observeForecast(id: Long): Flow<List<WeatherForecastEntity>>
@@ -47,6 +52,8 @@ interface WeatherCacheDao {
     @Insert suspend fun insertForecast(rows: List<WeatherForecastEntity>)
     @Query("DELETE FROM disease_risk_model_state WHERE vineyard_id=:id") suspend fun clearModelState(id: Long)
     @Query("DELETE FROM disease_risk_evaluation WHERE vineyard_id=:id") suspend fun clearEvaluations(id: Long)
+    @Query(CLEAR_UNLINKED_EVALUATIONS)
+    suspend fun clearUnlinkedEvaluations(id:Long)
     @Query("DELETE FROM weather_calculation WHERE vineyard_id=:id") suspend fun clearCalculations(id: Long)
     @Query("UPDATE disease_alert SET alert_status='invalidated' WHERE vineyard_id=:id AND alert_status='active'") suspend fun invalidateAlerts(id: Long)
 
@@ -77,6 +84,33 @@ interface WeatherCacheDao {
         if(!isCurrent(request)) return null
         if(status(request.vineyardId,"history")?.succeededAt==null) {
             clearModelState(request.vineyardId); clearEvaluations(request.vineyardId); clearCalculations(request.vineyardId); invalidateAlerts(request.vineyardId)
+        }
+        var inserted=0
+        for(row in rows) {
+            val old=historyAt(request.vineyardId,row.timestamp)
+            val origin=old?.let { historySource(it.weatherId) }
+            if(old!=null && origin?.generation==request.generation) continue
+            if(old!=null) archive(WeatherHistoryArchiveEntity(vineyardId=request.vineyardId,weatherId=old.weatherId,
+                archivedAt=now,generation=origin?.generation,latitude=origin?.latitude,longitude=origin?.longitude,
+                timeZone=origin?.timeZone,rowJson=weatherArchiveJson.encodeToString(old)))
+            val id=if(old==null) { inserted++; insertHistory(row.copy(weatherId=0)) }
+                else { updateHistory(row.copy(weatherId=old.weatherId)); old.weatherId }
+            writeHistorySource(WeatherHistorySourceEntity(id,request.generation,now,request.latitude,request.longitude,request.timeZone))
+        }
+        val all=coverage(request.vineyardId)
+        val previous=checkNotNull(status(request.vineyardId,"history"))
+        writeStatus(previous.copy(state="succeeded",succeededAt=now,coverageStart=all.first,
+            coverageEnd=all.last,hours=all.count,error=null))
+        return inserted
+    }
+    /** For the guarded completion bridge only. Linked evaluations remain immutable history. */
+    @Transaction
+    suspend fun completeHistoryPreservingGenerated(request: WeatherCacheRequest,rows: List<WeatherHistoryEntity>,now: Long): Int? {
+        require(request.kind=="history"); require(rows.all { it.vineyardId==request.vineyardId })
+        require(rows.map { it.timestamp }.distinct().size==rows.size)
+        if(!isCurrent(request)) return null
+        if(status(request.vineyardId,"history")?.succeededAt==null) {
+            clearModelState(request.vineyardId); clearUnlinkedEvaluations(request.vineyardId); clearCalculations(request.vineyardId); invalidateAlerts(request.vineyardId)
         }
         var inserted=0
         for(row in rows) {

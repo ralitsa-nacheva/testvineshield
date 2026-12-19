@@ -248,4 +248,64 @@ class RoomRiskInputSnapshotIntegrationTest {
         }
     }
 
+    private suspend fun checkPreservingWeatherCompletion(driver:androidx.sqlite.SQLiteDriver) {
+        withContext(Dispatchers.IO) {
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val root=File(context.cacheDir,"room-weather-completion-${UUID.randomUUID()}");check(root.mkdirs())
+            val database=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,File(root,"complete.db").absolutePath),driver)
+            try {
+                val owner=database.userDao().insertUser(UserEntity(email="weather-completion@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
+                seedProtectedRestoreGraph(database,owner)
+                val type=DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS
+                val evaluation=assertNotNull(database.diseaseRiskDao().getLatestEvaluation(100,100,100,type.name))
+                val state=assertNotNull(database.diseaseRiskDao().getModelState(100,100,100,type.name))
+                val tx=RoomRiskSnapshotTransactions(database)
+                // Build an explicit old-source fixture. The existing location trigger clears caches;
+                // restore declared synthetic history afterwards, before testing weather completion.
+                tx.write {it.execute("UPDATE vineyard SET latitude=42,longitude=23,time_zone='UTC' WHERE vineyard_id=100")}
+                database.diseaseRiskDao().upsertEvaluation(evaluation)
+                database.diseaseRiskDao().upsertEvaluation(evaluation.copy(evaluationId=888))
+                database.diseaseRiskDao().upsertModelState(state)
+                tx.write {it.execute("UPDATE risk_alert_receipt SET evaluation_id=?1",evaluation.evaluationId)}
+                val cache=database.weatherCacheDao()
+                val old=database.useReaderConnection {c ->c.usePrepared("SELECT timestamp FROM weather_history WHERE vineyard_id=100 ORDER BY timestamp LIMIT 1") {check(it.step());it.getLong(0)}}
+                val row=assertNotNull(cache.historyAt(100,old)).copy(hourlyTemp2m=21.0)
+                val now=System.currentTimeMillis()
+                val request=assertNotNull(cache.begin(100,42.0,23.0,"UTC","history",now))
+                assertFailsWith<IllegalStateException> {tx.write {sql ->
+                    RiskWeatherCompletionStore.complete(sql,request,owner,listOf(row.timestamp),now) {
+                        cache.completeHistoryPreservingGenerated(request,listOf(row),now)
+                        error("controlled fault after nested DAO completion")
+                    }
+                }}
+                assertEquals("started",cache.status(100,"history")!!.state)
+                val first=tx.write {sql ->RiskWeatherCompletionStore.complete(sql,request,owner,listOf(row.timestamp),now) {cache.completeHistoryPreservingGenerated(request,listOf(row),now)}}!!
+                assertEquals(RiskWeatherCompletionOutcome(0,1,0),first)
+                assertEquals(21.0,cache.historyAt(100,old)!!.hourlyTemp2m)
+                assertNull(database.diseaseRiskDao().getModelState(100,100,100,type.name))
+                database.useReaderConnection {c ->
+                    c.usePrepared("SELECT count(*) FROM disease_risk_evaluation") {check(it.step());assertEquals(1L,it.getLong(0))}
+                    c.usePrepared("SELECT evaluation_id FROM risk_alert_receipt") {check(it.step());assertEquals(evaluation.evaluationId,it.getLong(0));assertFalse(it.step())}
+                }
+                val stream=tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()}
+                assertEquals(2L,stream.revision)
+                val next=assertNotNull(cache.begin(100,42.0,23.0,"UTC","history",now+1))
+                assertEquals(RiskWeatherCompletionOutcome(0,0,0),tx.write {sql ->RiskWeatherCompletionStore.complete(sql,next,owner,listOf(row.timestamp),now+2) {cache.completeHistoryPreservingGenerated(next,listOf(row.copy(hourlyTemp2m=99.0)),now+2)}})
+                assertEquals(21.0,cache.historyAt(100,old)!!.hourlyTemp2m)
+                val append=row.copy(weatherId=0,timestamp=86400000,hourlyTemp2m=22.0)
+                val appendRequest=assertNotNull(cache.begin(100,42.0,23.0,"UTC","history",now+3))
+                assertEquals(RiskWeatherCompletionOutcome(1,0,0),tx.write {sql ->RiskWeatherCompletionStore.complete(sql,appendRequest,owner,listOf(append.timestamp),now+4) {cache.completeHistoryPreservingGenerated(appendRequest,listOf(append),now+4)}})
+                assertEquals(stream,tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()})
+            } finally {database.close();check(root.deleteRecursively())}
+        }
+    }
+
+    @Test fun preservingWeatherCompletionSharesGeneratedRoomWriter():Unit=runBlocking {
+        checkPreservingWeatherCompletion(androidx.sqlite.driver.bundled.BundledSQLiteDriver())
+    }
+    @Test fun preservingWeatherCompletionSharesKeyedGeneratedRoomWriter():Unit=runBlocking {
+        io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->
+            io.github.pasichdev.sealite.SealiteDriver(key).use {driver ->checkPreservingWeatherCompletion(driver)}
+        }
+    }
 }
