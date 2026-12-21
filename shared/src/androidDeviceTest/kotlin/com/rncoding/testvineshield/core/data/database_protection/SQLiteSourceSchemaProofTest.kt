@@ -28,7 +28,8 @@ class SQLiteSourceSchemaProofTest {
             c.execSQL("CREATE TABLE disease(disease_id INTEGER PRIMARY KEY)")
             c.execSQL("CREATE TABLE disease_risk_evaluation(evaluation_id INTEGER PRIMARY KEY)")
         }
-        c.execSQL("PRAGMA user_version=${if(legacy) 14 else 19}")
+        c.execSQL(if(legacy) com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskContextCleanupTrigger.legacyCreateStatement else com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskContextCleanupTrigger.createStatement)
+        c.execSQL("PRAGMA user_version=${if(legacy) 14 else 20}")
     }
     private fun fixture(block:suspend(SQLiteConnection,SQLiteConnection)->Unit): Unit=runBlocking {
         BundledSQLiteDriver().open(":memory:").use { expected -> BundledSQLiteDriver().open(":memory:").use { source ->
@@ -39,6 +40,7 @@ class SQLiteSourceSchemaProofTest {
     @Test fun reviewedSixteenProjectionMatches():Unit=fixture {expected,source ->
         seed(source)
         source.execSQL("DROP TABLE risk_input_failure");source.execSQL("DROP TABLE risk_alert_attempt");source.execSQL("DROP TABLE risk_alert_consent_audit");source.execSQL("DROP TABLE risk_alert_consent")
+        source.execSQL("DROP TRIGGER weather_source_change");source.execSQL(com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskContextCleanupTrigger.legacyCreateStatement)
         source.execSQL("PRAGMA user_version=16")
         source.execSQL("UPDATE room_master_table SET identity_hash='11111111111111111111111111111111' WHERE id=42")
         assertTrue(proof(expected).verify(source))

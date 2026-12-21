@@ -27,7 +27,7 @@ internal class SQLiteSourceSchemaProof(private val canonical: suspend ()->Source
     suspend fun verify(source: SQLiteConnection): Boolean {
         currentCoroutineContext().ensureActive()
         val version=source.prepare("PRAGMA user_version").use { check(it.step());it.getLong(0) }
-        if(version !in 14L..19L) return false
+        if(version !in 14L..20L) return false
         var transaction=false
         var failure: Throwable? = null
         val observed=try {
@@ -37,13 +37,14 @@ internal class SQLiteSourceSchemaProof(private val canonical: suspend ()->Source
             sourceSchemaSnapshot(source)
         } catch(error: Throwable) { failure=error;throw error }
         finally { if(transaction) try { source.execSQL("ROLLBACK") } catch(error: Exception) { if(failure==null) throw error } }
-        if(observed.version !in 14L..19L) return false
+        if(observed.version !in 14L..20L) return false
         val expected=canonicalSnapshot()
         val withoutFailures=if(observed.version<19L)expected.tables.filterKeys {it!="risk_input_failure"} else expected.tables
         val withoutAttempts=if(observed.version<18L) withoutFailures.filterKeys {it!="risk_alert_attempt"} else withoutFailures
         val withoutConsent=withoutAttempts.filterKeys { it !in CONSENT_TABLES }
         val projected=when { observed.version<16L -> withoutConsent.filterKeys { it !in ALERT_TABLES }; observed.version==16L -> withoutConsent; else -> withoutAttempts }
-        val triggers=if(observed.version<17L) expected.triggers.filterNot { it.firstOrNull() in com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRevocationSchema.names } else expected.triggers
+        val contextTriggers=if(observed.version<20L) legacyContextTriggers(expected) else expected.triggers
+        val triggers=if(observed.version<17L) contextTriggers.filterNot { it.firstOrNull() in com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRevocationSchema.names } else contextTriggers
         currentCoroutineContext().ensureActive()
         val expectedTables=if(observed.version==14L) projected.mapValues { (name,table) ->
             if(name!="occurrence_symptom_cross_ref") table else table.copy(
@@ -57,7 +58,7 @@ internal class SQLiteSourceSchemaProof(private val canonical: suspend ()->Source
             )
         } else projected
         if(observed.tables!=expectedTables || observed.triggers!=triggers || observed.views!=expected.views) return false
-        return if(observed.version==19L) observed.identity==expected.identity else {
+        return if(observed.version==20L) observed.identity==expected.identity else {
             // Old identity is not authentication; structural14/15/16 proof plus final generated Room migration
             // validation is required. Do not invent a hash for a historical schema.
             observed.identity.size==1 && observed.identity[0][0]=="42" &&
@@ -66,7 +67,8 @@ internal class SQLiteSourceSchemaProof(private val canonical: suspend ()->Source
     }
     suspend fun canonicalSnapshot(): SourceSchemaSnapshot = canonicalLock.withLock {
         cached ?: canonical().also {
-            check(it.version==19L) { "Canonical schema version is unsupported." }
+            check(it.version==20L) { "Canonical schema version is unsupported." }
+            legacyContextTriggers(it)
             check(it.tables.keys.containsAll(ALERT_TABLES+CONSENT_TABLES+setOf("risk_alert_attempt","risk_input_failure")))
             currentCoroutineContext().ensureActive();cached=it
         }

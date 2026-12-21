@@ -21,7 +21,7 @@ internal object BackupSnapshotValidation {
             snapshot.payloadVersion == 4 && snapshot.sourceRoomVersion == 16 -> LegacyBackupTablePolicyV4.tables
             snapshot.payloadVersion == 5 && snapshot.sourceRoomVersion == 17 -> LegacyBackupTablePolicyV5.tables
             snapshot.payloadVersion == 6 && snapshot.sourceRoomVersion == 18 -> LegacyBackupTablePolicyV6.tables
-            snapshot.payloadVersion == 7 && snapshot.sourceRoomVersion == 19 -> BackupTablePolicy.tables
+            snapshot.payloadVersion == 7 && snapshot.sourceRoomVersion in 19..20 -> BackupTablePolicy.tables
             else -> { valid(false); emptyList() }
         }
         valid(snapshot.sourceOwnerId > 0)

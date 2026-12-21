@@ -35,7 +35,7 @@ class ConsentBackupCompatibilityTest {
     @Test fun conflictingBodiesForSameOriginKeyFail() {assertFails {BackupSnapshotValidation.validate(snapshot(bodies=listOf(body(),body("101"))))}}
     @Test fun identicalRepeatedHistoryIsPreserved() {BackupSnapshotValidation.validate(snapshot(bodies=listOf(body(),body())))}
     @Test fun liveConsentTablesNeverAppearInPortablePolicy() {assertTrue(setOf("risk_alert_consent","risk_alert_consent_audit").all {it in BackupTablePolicy.excluded && BackupTablePolicy.tables.none {s ->s.name==it}})}
-    @Test fun reviewedV4GraphIsFrozenAndCurrentGraphIsCompatible() {assertEquals(16,LegacyBackupTablePolicyV4.ROOM_VERSION);assertEquals(19,BackupTablePolicy.ROOM_VERSION);assertEquals(LegacyBackupTablePolicyV4.tables,BackupTablePolicy.tables)}
+    @Test fun reviewedV4GraphIsFrozenAndCurrentGraphIsCompatible() {assertEquals(16,LegacyBackupTablePolicyV4.ROOM_VERSION);assertEquals(20,BackupTablePolicy.ROOM_VERSION);assertEquals(LegacyBackupTablePolicyV4.tables,BackupTablePolicy.tables)}
     private fun attemptBody():String {
         val input=com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskInput(40,20,30,"UTC",listOf(com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskWeatherPoint(0,20.0,null,null,null,null,null,null,null)),emptyList(),com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskHostContext(null,null,emptyList()),kotlinx.datetime.LocalDate(1970,1,1))
         return RiskAttemptHistoryCodec.encode(listOf("00000000-0000-0000-0000-000000000001","887","20","30","40","DOWNY_MILDEW_SECONDARY","model-v1","risk-alert-consent-v1","1","3600002","3600001","0","3600000",RiskCapturedInputCodec.encode(input),"risk-input-source-v2;fixture",null,null,"1","CAPTURED",null,null))
@@ -45,6 +45,8 @@ class ConsentBackupCompatibilityTest {
     @Test fun v6CannotClaimRoom17() {assertFails {BackupSnapshotValidation.validate(snapshot(6,17,emptyList()))}}
     @Test fun frozenV5PolicyRemainsSchema17() {assertEquals(17,LegacyBackupTablePolicyV5.ROOM_VERSION);assertEquals(LegacyBackupTablePolicyV5.tables,BackupTablePolicy.tables)}
     private fun failureBody()=RiskInputFailureHistoryCodec.encode(listOf("00000000-0000-0000-0000-000000000001","887","20","30","40","DOWNY_MILDEW_SECONDARY","model-v1","risk-alert-consent-v1","100","101","WEATHER_UNAVAILABLE",null,null,"risk-input-source-v2;fixture",null,null,"887","PROTECTED"))
+    @Test fun v7Schema20FailureHistoryRoundTrips() {val s=snapshot(7,20,listOf(failureBody()));assertEquals(s,BackupPayloadCodec.decode(BackupPayloadCodec.encode(s)))}
+    @Test fun v7Schema21IsNotAccepted() {assertFails {BackupPayloadCodec.decode(BackupPayloadCodec.encode(snapshot(7,21,listOf(failureBody()))))}}
     @Test fun v7FailureHistoryRoundTripsWithOriginalOwner() {val s=snapshot(7,19,listOf(failureBody()));assertEquals(s,BackupPayloadCodec.decode(BackupPayloadCodec.encode(s)))}
     @Test fun v6RejectsFailureHistory() {assertFails {BackupSnapshotValidation.validate(snapshot(6,18,listOf(failureBody())))}}
     @Test fun v7CannotClaimRoom18() {assertFails {BackupSnapshotValidation.validate(snapshot(7,18,emptyList()))}}

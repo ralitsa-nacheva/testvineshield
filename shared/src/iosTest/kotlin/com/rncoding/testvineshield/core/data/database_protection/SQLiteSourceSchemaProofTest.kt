@@ -13,6 +13,9 @@ class SQLiteSourceSchemaProofTest {
         c.execSQL("CREATE TABLE room_master_table(id INTEGER PRIMARY KEY,identity_hash TEXT)")
         c.execSQL("INSERT INTO room_master_table VALUES(42,'0123456789abcdef0123456789abcdef')")
         if(!legacy) {
+            com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskInputFailureSchema.statements.forEach(c::execSQL)
+        com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertAttemptSchema.statements.forEach(c::execSQL)
+            com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentSchema.statements.forEach(c::execSQL)
             c.execSQL("CREATE TABLE vineyard(vineyard_id INTEGER PRIMARY KEY)")
             c.execSQL("CREATE TABLE block(block_id INTEGER PRIMARY KEY)")
             c.execSQL("CREATE TABLE disease(disease_id INTEGER PRIMARY KEY)")
@@ -25,7 +28,8 @@ class SQLiteSourceSchemaProofTest {
             c.execSQL("CREATE TABLE disease(disease_id INTEGER PRIMARY KEY)")
             c.execSQL("CREATE TABLE disease_risk_evaluation(evaluation_id INTEGER PRIMARY KEY)")
         }
-        c.execSQL("PRAGMA user_version=${if(legacy) 14 else 16}")
+        c.execSQL(if(legacy) com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskContextCleanupTrigger.legacyCreateStatement else com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskContextCleanupTrigger.createStatement)
+        c.execSQL("PRAGMA user_version=${if(legacy) 14 else 20}")
     }
     private fun fixture(block:suspend(SQLiteConnection,SQLiteConnection)->Unit): Unit=runBlocking {
         BundledSQLiteDriver().open(":memory:").use { expected -> BundledSQLiteDriver().open(":memory:").use { source ->
@@ -33,6 +37,14 @@ class SQLiteSourceSchemaProofTest {
         } }
     }
     private fun proof(expected:SQLiteConnection)=SQLiteSourceSchemaProof { sourceSchemaSnapshot(expected) }
+    @Test fun reviewedSixteenProjectionMatches():Unit=fixture {expected,source ->
+        seed(source)
+        source.execSQL("DROP TABLE risk_input_failure");source.execSQL("DROP TABLE risk_alert_attempt");source.execSQL("DROP TABLE risk_alert_consent_audit");source.execSQL("DROP TABLE risk_alert_consent")
+        source.execSQL("DROP TRIGGER weather_source_change");source.execSQL(com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskContextCleanupTrigger.legacyCreateStatement)
+        source.execSQL("PRAGMA user_version=16")
+        source.execSQL("UPDATE room_master_table SET identity_hash='11111111111111111111111111111111' WHERE id=42")
+        assertTrue(proof(expected).verify(source))
+    }
     @Test fun currentSchemaMatchesDespiteAccountRows(): Unit=fixture { expected,source ->
         seed(source);source.execSQL("INSERT INTO user VALUES(1,'private','secret')")
         assertTrue(proof(expected).verify(source))

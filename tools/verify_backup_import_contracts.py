@@ -111,5 +111,5 @@ class Checks(unittest.TestCase):
   self.assertEqual(1,di.count('single<com.rncoding.testvineshield.core.domain.backup.BackupRestoreEngine>'))
   self.assertNotIn('"user"',FIELDS);self.assertNotIn('"security_settings"',FIELDS)
   self.assertNotRegex(ENGINE,r'(INSERT|UPDATE|DELETE).*\b(pass_hash|pass_salt|security_settings)\b')
-  self.assertIn('version = 19)',(CORE/'data/local/database/VineshieldDatabase.kt').read_text(encoding='utf-8'))
+  self.assertIn('version = 20)',(CORE/'data/local/database/VineshieldDatabase.kt').read_text(encoding='utf-8'))
 if __name__=='__main__':unittest.main(verbosity=2)

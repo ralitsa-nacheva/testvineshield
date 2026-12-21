@@ -32,7 +32,7 @@ internal class SealiteProtectionBackend(
     suspend fun preflightPlaintext(): Boolean {
         currentCoroutineContext().ensureActive()
         requireRegular(ProtectionDatabaseFile.Source)
-        return BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source),1).use { valid(it) && version(it) in 14..19 }
+        return BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source),1).use { valid(it) && version(it) in 14..20 }
     }
 
     suspend fun buildCandidate(source: ProtectionSource, key: OwnedDatabaseKey) {
@@ -64,7 +64,7 @@ internal class SealiteProtectionBackend(
         if (source == ProtectionSource.Fresh && storage.hasFootprint(ProtectionDatabaseFile.Source)) return false
         // A fresh independently proved reference also handles an already-migrated candidate.
         val expected=reference(source,key)
-        if (!keyed(ProtectionDatabaseFile.Candidate,key) { valid(it) && version(it) in 14..19 }) return false
+        if (!keyed(ProtectionDatabaseFile.Candidate,key) { valid(it) && version(it) in 14..20 }) return false
         openRoom(expected,key)
         openRoom(ProtectionDatabaseFile.Candidate,key)
         return compareProtected(expected,ProtectionDatabaseFile.Candidate,key,true)
@@ -73,11 +73,11 @@ internal class SealiteProtectionBackend(
     suspend fun verifyActive(key: OwnedDatabaseKey, proof: SQLiteSourceSchemaProof): Boolean {
         currentCoroutineContext().ensureActive()
         val old=keyed(ProtectionDatabaseFile.Candidate,key) { c ->
-            if(!valid(c) || version(c) !in 15..19 || !proof.verify(c)) return@keyed -1
+            if(!valid(c) || version(c) !in 15..20 || !proof.verify(c)) return@keyed -1
             version(c)
         }
         if(old<0) return false
-        if(old<19) {
+        if(old<20) {
             val target=proof.canonicalSnapshot()
             requireRegular(ProtectionDatabaseFile.Candidate)
             raw(key).use { secret -> SealiteDriver(secret).use { driver ->
@@ -86,12 +86,12 @@ internal class SealiteProtectionBackend(
                     check(text(c,"PRAGMA cipher_status")=="1")
                     c.prepare("PRAGMA cipher_integrity_check").use { check(!it.step()) }
                     c.execSQL("PRAGMA foreign_keys=ON");c.execSQL("PRAGMA synchronous=FULL")
-                    SQLiteInputFailureSchemaUpgrade().upgrade(c,target)
+                    SQLiteContextCleanupSchemaUpgrade().upgrade(c,target)
                 }
             } }
         }
         openRoom(ProtectionDatabaseFile.Candidate,key)
-        return keyed(ProtectionDatabaseFile.Candidate,key) { valid(it) && version(it)==19 }
+        return keyed(ProtectionDatabaseFile.Candidate,key) { valid(it) && version(it)==20 }
     }
 
     /** Used by the scoped session to require strict canonical schema metadata after keyed reopen. */
@@ -118,10 +118,10 @@ internal class SealiteProtectionBackend(
         check(!storage.hasFootprint(file))
         storage.reserveEmpty(file) // Exclusive owner; a crash leaves an incomplete file, never overwritten.
         raw(key).use { secret -> SealiteDriver(secret).use { driver -> room.openAndValidate(storage.path(file),driver) } }
-        check(keyed(file,key) { valid(it) && version(it)==19 })
+        check(keyed(file,key) { valid(it) && version(it)==20 })
     }
     private suspend fun openRoom(file: ProtectionDatabaseFile,key: OwnedDatabaseKey) {
-        check(keyed(file,key) { valid(it) && version(it) in 14..19 }) // Never open/create an absent/wrong-key file via Room.
+        check(keyed(file,key) { valid(it) && version(it) in 14..20 }) // Never open/create an absent/wrong-key file via Room.
         raw(key).use { secret -> SealiteDriver(secret).use { driver -> room.openAndValidate(storage.path(file),driver) } }
     }
     private suspend fun comparePlaintext(file: ProtectionDatabaseFile,key: OwnedDatabaseKey): Boolean {
@@ -134,7 +134,7 @@ internal class SealiteProtectionBackend(
     }
     private suspend fun compareProtected(a: ProtectionDatabaseFile,b: ProtectionDatabaseFile,key: OwnedDatabaseKey,migrated: Boolean): Boolean =
         keyed(a,key) { expected -> keyed(b,key) { candidate ->
-            if(migrated) SQLiteMigrationVerifier(SQLiteContentVerifier(4L*1024*1024)).compare(expected,candidate,19)==ContentVerification.Equal
+            if(migrated) SQLiteMigrationVerifier(SQLiteContentVerifier(4L*1024*1024)).compare(expected,candidate,20)==ContentVerification.Equal
             else SQLiteContentVerifier(4L*1024*1024).compare(expected,candidate)==ContentVerification.Equal
         } }
 

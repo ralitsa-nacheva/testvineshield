@@ -103,4 +103,31 @@ internal class RiskContextCleanupChecks(private val driver:SQLiteDriver,private 
  suspend fun replacementSurvivesReopen() {install();val ddl=trigger();assertEquals(ddl,trigger());update();assertEquals("11",text("SELECT evaluation_id FROM risk_alert_receipt WHERE assessment_key='r11'"))}
  suspend fun walReaderSeesAtomicOldThenNewState() {install();open().use {reader ->reader.execSQL("BEGIN DEFERRED");reader.prepare("SELECT generation FROM weather_source WHERE vineyard_id=2").use {check(it.step());assertEquals("old-generation",it.getText(0))};writer {it.execSQL("UPDATE vineyard SET latitude=43 WHERE vineyard_id=2")};reader.prepare("SELECT generation FROM weather_source WHERE vineyard_id=2").use {check(it.step());assertEquals("old-generation",it.getText(0))};reader.execSQL("ROLLBACK")};assertNotEquals("old-generation",text("SELECT generation FROM weather_source WHERE vineyard_id=2"));integrity()}
  suspend fun updateThatMatchesNoVineyardIsNoOp() {install();val before=snapshot();update("UPDATE vineyard SET latitude=43 WHERE vineyard_id=999");assertEquals(before,snapshot())}
+
+ suspend fun historicalFixtureRestoresTriggerBeforeRemovingRuntimeTable() {
+  install();val receipts=rows("risk_alert_receipt")
+  writer {c ->
+   com.rncoding.testvineshield.core.data.database_protection.restoreLegacyContextTriggerForFixture(c)
+   c.execSQL("DROP TABLE risk_alert_attempt")
+   c.execSQL("ALTER TABLE user ADD COLUMN fixture_marker TEXT")
+  }
+  assertEquals(RiskContextCleanupTrigger.legacyCreateStatement,trigger());assertEquals(receipts,rows("risk_alert_receipt"));integrity()
+ }
+ suspend fun historicalFixtureCanRenameTableAfterRuntimeRemoval() {
+  install()
+  writer {c ->
+   c.execSQL("CREATE TABLE fixture_history(id INTEGER PRIMARY KEY,payload TEXT)")
+   com.rncoding.testvineshield.core.data.database_protection.restoreLegacyContextTriggerForFixture(c)
+   c.execSQL("DROP TABLE risk_alert_attempt")
+   c.execSQL("ALTER TABLE fixture_history RENAME TO fixture_history_legacy")
+  }
+  assertEquals(1L,long("SELECT count(*) FROM sqlite_schema WHERE name='fixture_history_legacy'"));assertEquals(RiskContextCleanupTrigger.legacyCreateStatement,trigger());integrity()
+ }
+ suspend fun retainedNewTriggerReproducesHistoricalFixtureRenameFailure() {
+  install();val before=rows("risk_alert_attempt")
+  val error=assertFails {writer {c ->c.execSQL("CREATE TABLE fixture_history(id INTEGER PRIMARY KEY,payload TEXT)");c.execSQL("DROP TABLE risk_alert_attempt");c.execSQL("ALTER TABLE fixture_history RENAME TO fixture_history_legacy")}}
+  assertTrue(error.message.orEmpty().contains("risk_alert_attempt"),"Expected missing runtime dependency: $error")
+  assertEquals(before,rows("risk_alert_attempt"));integrity()
+ }
+
 }

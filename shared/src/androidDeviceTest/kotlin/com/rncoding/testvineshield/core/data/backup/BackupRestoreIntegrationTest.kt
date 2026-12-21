@@ -76,7 +76,7 @@ class BackupRestoreIntegrationTest {
             val values:List<Any?> =row.mapIndexed {i,v ->if(v==null)null else if(i in RiskAttemptHistoryCodec.numeric)v.toLong() else v};s.bindJournal(values.toTypedArray());check(!s.step())
         }}
         snapshot=assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(source,100)).data
-        assertEquals(7,snapshot.payloadVersion);assertEquals(19,snapshot.sourceRoomVersion)
+        assertEquals(7,snapshot.payloadVersion);assertEquals(20,snapshot.sourceRoomVersion)
         assertIs<Result.Success<BackupImportOutcome>>(engine.commit(stage()))
         assertEquals(0L,scalar("SELECT count(*) FROM risk_alert_attempt WHERE owner_id=$owner"))
         assertEquals(0L,scalar("SELECT count(*) FROM risk_alert_consent WHERE owner_id=$owner"))
@@ -96,7 +96,7 @@ class BackupRestoreIntegrationTest {
             assertEquals(ConsentWriteOutcome.APPLIED,RiskAlertConsentStore().decide(sql,scope,source,0,true,99).outcome)
         } }
         snapshot=assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(source,100)).data
-        assertEquals(7,snapshot.payloadVersion);assertEquals(19,snapshot.sourceRoomVersion)
+        assertEquals(7,snapshot.payloadVersion);assertEquals(20,snapshot.sourceRoomVersion)
         val archive=snapshot.tables.single {it.name=="risk_alert_archive"}
         val body=(archive.rows.single { (it[7] as BackupValue.Text).value.contains("CONSENT_HISTORY") }[7] as BackupValue.Text).value
         assertIs<Result.Success<BackupImportOutcome>>(engine.commit(stage()))
@@ -250,7 +250,7 @@ class BackupRestoreIntegrationTest {
         val body=RiskInputFailureHistoryCodec.encode(row)
         RoomRiskSnapshotTransactions(db).write {RiskInputFailureStore.insert(it,row)}
         snapshot=assertIs<Result.Success<OwnedBackupSnapshot>>(BackupSnapshotRepositoryImpl(db).capture(source,100)).data
-        assertEquals(7,snapshot.payloadVersion);assertEquals(19,snapshot.sourceRoomVersion)
+        assertEquals(7,snapshot.payloadVersion);assertEquals(20,snapshot.sourceRoomVersion)
         assertIs<Result.Success<BackupImportOutcome>>(engine.commit(stage()))
         assertEquals(1L,scalar("SELECT count(*) FROM risk_input_failure WHERE owner_id=$source"))
         assertEquals(0L,scalar("SELECT count(*) FROM risk_input_failure WHERE owner_id=$owner"))

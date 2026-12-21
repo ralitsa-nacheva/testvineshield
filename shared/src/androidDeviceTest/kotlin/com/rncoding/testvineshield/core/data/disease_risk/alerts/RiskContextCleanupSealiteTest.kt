@@ -45,4 +45,7 @@ class RiskContextCleanupSealiteTest {
  @Test fun replacementSurvivesReopen()=runTest {runCheck {replacementSurvivesReopen()}}
  @Test fun walReaderSeesAtomicOldThenNewState()=runTest {runCheck {walReaderSeesAtomicOldThenNewState()}}
  @Test fun updateThatMatchesNoVineyardIsNoOp()=runTest {runCheck {updateThatMatchesNoVineyardIsNoOp()}}
+ @Test fun historicalFixtureRestoresTriggerBeforeRemovingRuntimeTable()=runTest {runCheck {historicalFixtureRestoresTriggerBeforeRemovingRuntimeTable()}}
+ @Test fun historicalFixtureCanRenameTableAfterRuntimeRemoval()=runTest {runCheck {historicalFixtureCanRenameTableAfterRuntimeRemoval()}}
+ @Test fun retainedNewTriggerReproducesHistoricalFixtureRenameFailure()=runTest {runCheck {retainedNewTriggerReproducesHistoricalFixtureRenameFailure()}}
 }

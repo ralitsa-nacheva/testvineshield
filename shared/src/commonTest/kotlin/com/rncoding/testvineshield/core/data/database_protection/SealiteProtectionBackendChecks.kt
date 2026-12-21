@@ -30,6 +30,7 @@ internal class SealiteProtectionBackendChecks(
         } finally { database.close() }
         if(legacy) BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source)).use { c ->
             c.execSQL("PRAGMA foreign_keys=OFF");c.execSQL("BEGIN")
+            restoreLegacyContextTriggerForFixture(c)
             com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRevocationSchema.names.forEach { c.execSQL("DROP TRIGGER $it") }
             listOf("risk_input_failure","risk_alert_attempt","risk_alert_consent_audit","risk_alert_consent","risk_alert_archive","risk_alert_audit","risk_alert_episode","risk_alert_receipt","risk_alert_stream").forEach { c.execSQL("DROP TABLE $it") }
             try {
@@ -47,6 +48,7 @@ internal class SealiteProtectionBackendChecks(
         seedSource()
         BundledSQLiteDriver().open(storage.path(ProtectionDatabaseFile.Source)).use { c ->
             c.execSQL("PRAGMA foreign_keys=OFF");c.execSQL("BEGIN IMMEDIATE")
+            restoreLegacyContextTriggerForFixture(c)
             com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskAlertConsentRevocationSchema.names.forEach { c.execSQL("DROP TRIGGER $it") }
             listOf("risk_input_failure","risk_alert_attempt","risk_alert_consent_audit","risk_alert_consent","risk_alert_archive","risk_alert_audit","risk_alert_episode","risk_alert_receipt","risk_alert_stream").forEach { c.execSQL("DROP TABLE $it") }
             c.execSQL("PRAGMA user_version=15")
@@ -62,7 +64,7 @@ internal class SealiteProtectionBackendChecks(
             k.withBytes { io.github.pasichdev.sealite.SealiteKey.raw(it) }.use { secret ->
                 io.github.pasichdev.sealite.SealiteDriver(secret).use { driver ->
                     driver.open(storage.path(ProtectionDatabaseFile.Candidate),1).use { c ->
-                        c.prepare("PRAGMA user_version").use { assertTrue(it.step());assertEquals(19L,it.getLong(0)) }
+                        c.prepare("PRAGMA user_version").use { assertTrue(it.step());assertEquals(20L,it.getLong(0)) }
                         c.prepare("SELECT pass_hash FROM user ORDER BY user_id").use {
                             assertTrue(it.step());assertEquals("FIRST_HASH",it.getText(0));assertTrue(it.step());assertEquals("SECOND_HASH",it.getText(0));assertFalse(it.step())
                         }

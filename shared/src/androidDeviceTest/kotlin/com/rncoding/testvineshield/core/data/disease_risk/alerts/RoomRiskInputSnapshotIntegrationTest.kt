@@ -388,7 +388,7 @@ class RoomRiskInputSnapshotIntegrationTest {
     }
 
 
-    // Disposable qualification only: production builder still installs the reviewed schema19 trigger.
+    // Retained qualification: schema20 production builder now installs the same preserving trigger.
     private suspend fun checkPreservingContextTrigger(driver:androidx.sqlite.SQLiteDriver) {
         withContext(Dispatchers.IO) {
             val context=InstrumentationRegistry.getInstrumentation().targetContext
