@@ -29,7 +29,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-class VineyardRepositoryImpl(
+class VineyardRepositoryImpl internal constructor(
     private val vineyardDao: VineyardDao,
     private val vineyardMapper: VineyardMapper,
     private val vineyardSummaryMapper: VineyardSummaryMapper,
@@ -38,14 +38,55 @@ class VineyardRepositoryImpl(
     private val weatherCalculationsDao: WeatherCalculationsDao,
     private val diseaseOccurrenceDao: DiseaseOccurrenceDao,
     private val diseaseAlertDao: DiseaseAlertDao,
-
     private val blockSummaryMapper: BlockSummaryMapper,
     private val vineyardWeatherSummaryMapper: VineyardWeatherSummaryMapper,
     private val vineyardWeatherRiskSummaryMapper: VineyardWeatherRiskSummaryMapper,
     private val diseaseOccurrenceSummaryMapper: DiseaseOccurrenceSummaryMapper,
     private val diseaseAlertSummaryMapper: DiseaseAlertSummaryMapper,
-    private val evaluationCoordinator: com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskEvaluationCoordinator = com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskEvaluationCoordinator()
+    private val contextWrites: com.rncoding.testvineshield.core.data.disease_risk.alerts.VineyardContextWrites
 ) : VineyardRepository {
+
+    constructor(
+        vineyardDao: VineyardDao,
+        vineyardMapper: VineyardMapper,
+        vineyardSummaryMapper: VineyardSummaryMapper,
+        blockDao: BlockDao,
+        weatherHistoryDao: WeatherHistoryDao,
+        weatherCalculationsDao: WeatherCalculationsDao,
+        diseaseOccurrenceDao: DiseaseOccurrenceDao,
+        diseaseAlertDao: DiseaseAlertDao,
+        blockSummaryMapper: BlockSummaryMapper,
+        vineyardWeatherSummaryMapper: VineyardWeatherSummaryMapper,
+        vineyardWeatherRiskSummaryMapper: VineyardWeatherRiskSummaryMapper,
+        diseaseOccurrenceSummaryMapper: DiseaseOccurrenceSummaryMapper,
+        diseaseAlertSummaryMapper: DiseaseAlertSummaryMapper,
+        database: androidx.room.RoomDatabase,
+        sessions: com.rncoding.testvineshield.core.domain.security.SessionManager,
+        clock: com.rncoding.testvineshield.core.domain.time.AppClock,
+        evaluationCoordinator: com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskEvaluationCoordinator = com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskEvaluationCoordinator()
+    ): this(
+        vineyardDao = vineyardDao,
+        vineyardMapper = vineyardMapper,
+        vineyardSummaryMapper = vineyardSummaryMapper,
+        blockDao = blockDao,
+        weatherHistoryDao = weatherHistoryDao,
+        weatherCalculationsDao = weatherCalculationsDao,
+        diseaseOccurrenceDao = diseaseOccurrenceDao,
+        diseaseAlertDao = diseaseAlertDao,
+        blockSummaryMapper = blockSummaryMapper,
+        vineyardWeatherSummaryMapper = vineyardWeatherSummaryMapper,
+        vineyardWeatherRiskSummaryMapper = vineyardWeatherRiskSummaryMapper,
+        diseaseOccurrenceSummaryMapper = diseaseOccurrenceSummaryMapper,
+        diseaseAlertSummaryMapper = diseaseAlertSummaryMapper,
+        contextWrites = com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskVineyardContextWriter(
+            com.rncoding.testvineshield.core.data.disease_risk.alerts.RoomRiskSnapshotTransactions(database), sessions, clock, evaluationCoordinator
+        ) { _, vineyard -> vineyardDao.updateVineyard(
+            vineyardId=vineyard.vineyardId,userId=vineyard.userId,name=vineyard.name,size=vineyard.size,
+            country=vineyard.country,city=vineyard.city,latitude=vineyard.latitude,longitude=vineyard.longitude,
+            timeZone=vineyard.timeZone,elevation=vineyard.elevation,updatedAt=vineyard.updatedAt,sizeUnit=vineyard.sizeUnit
+        ) }
+    )
+
 
     override fun observeVineyards(
         userId: Long
@@ -152,21 +193,7 @@ class VineyardRepositoryImpl(
 
         return try {
 
-            val rowsUpdated =
-                evaluationCoordinator.withExclusiveEvaluation { vineyardDao.updateVineyard(
-                    vineyardId = vineyard.vineyardId,
-                    userId = vineyard.userId,
-                    name = vineyard.name,
-                    size = vineyard.size,
-                    country = vineyard.country,
-                    city = vineyard.city,
-                    latitude = vineyard.latitude,
-                    longitude = vineyard.longitude,
-                    timeZone = vineyard.timeZone,
-                    elevation = vineyard.elevation,
-                    updatedAt = vineyard.updatedAt,
-                    sizeUnit = vineyard.sizeUnit
-                ) }
+            val rowsUpdated = contextWrites.update(vineyard)
 
             if (rowsUpdated == 0) {
                 Result.Error(
@@ -180,6 +207,8 @@ class VineyardRepositoryImpl(
 
         } catch (e: CancellationException) {
             throw e
+        } catch (e: com.rncoding.testvineshield.core.data.disease_risk.alerts.VineyardContextAuthorityUnavailable) {
+            Result.Error(com.rncoding.testvineshield.core.domain.error.AuthError.NoActiveSession)
         } catch (e: Exception) {
 
             Result.Error(

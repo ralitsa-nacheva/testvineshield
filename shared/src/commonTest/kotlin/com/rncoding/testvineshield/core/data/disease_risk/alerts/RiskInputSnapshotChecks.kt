@@ -921,4 +921,62 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     suspend fun contextPlannerRejectsInvalidIds() {assertFailsWith<IllegalArgumentException>{contextPlan(owner=0)};assertFailsWith<IllegalArgumentException>{contextPlan(vineyard=0)};assertFailsWith<IllegalArgumentException>{contextPlan(block=0)}}
     suspend fun contextPlannerCancellationLeavesSourcesUnchanged() {assertFailsWith<CancellationException>{withContext(Job().also {it.cancel()}) {contextPlan()}};assertEquals(1L,tableCount("disease_risk_monitoring_configuration"));assertNoCompletionWrites()}
 
+
+    private var vineyardWriteCalls=0
+    private var vineyardFault=false
+    private var vineyardCancel=false
+    private var vineyardCallback:suspend(RiskAlertJournalSql)->Unit={}
+    private fun vineyardValue()=com.rncoding.testvineshield.core.domain.datamodels.VineyardDomainModel(2,1,"edited",1.0,"BG","Sofia",42.0,23.0,"UTC",null,0,kotlinx.datetime.LocalDate(1970,1,1),kotlinx.datetime.LocalDate(1970,1,1))
+    private fun vineyardWriter(sessions:SessionManager=sessionManager(),gate:DiseaseRiskEvaluationCoordinator=DiseaseRiskEvaluationCoordinator())=RiskVineyardContextWriter(tx,sessions,automationClock,gate) {sql,v ->
+        vineyardWriteCalls++
+        sql.statement("UPDATE vineyard SET name=?1,size=?2,latitude=?3,longitude=?4,time_zone=?5,elevation=?6 WHERE vineyard_id=?7 AND user_id=?8") {statement ->
+            val values=arrayOf<Any?>(v.name,v.size,v.latitude,v.longitude,v.timeZone,v.elevation,v.vineyardId,v.userId)
+            values.forEachIndexed {i,value ->when(value){null->statement.bindNull(i+1);is String->statement.bindText(i+1,value);is Double->statement.bindDouble(i+1,value);is Long->statement.bindLong(i+1,value);else->error("fixture value")}}
+            check(!statement.step())
+        }
+        val changes=sql.statement("SELECT changes()") {check(it.step());it.getLong(0).toInt()}
+        vineyardCallback(sql)
+        if(vineyardCancel)throw CancellationException("controlled vineyard cancellation")
+        if(vineyardFault)error("controlled vineyard fault")
+        changes
+    }
+    private fun vineyardLatitude()=driver.open(path).use {c ->c.prepare("SELECT latitude FROM vineyard WHERE vineyard_id=2").use {check(it.step());it.getDouble(0)}}
+    private fun vineyardState()=driver.open(path).use {c ->c.prepare("SELECT name FROM vineyard WHERE vineyard_id=2").use {check(it.step());if(it.isNull(0))null else it.getText(0)}}
+    suspend fun vineyardEditCoordinatesInvalidateClaimAndPending() {val service=activeGapSeries();val ticket=capture(service);assertEquals(1,vineyardWriter().update(vineyardValue().copy(latitude=43.0)));assertEquals(43.0,vineyardLatitude());assertTrue(gapSeries().coverageUncertain);assertEquals(com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertInvalidationReason.EVIDENCE_REVISED,gapSeries().inputGap);assertEquals(1L,attemptCount("INVALIDATED"));assertFalse(service.commit(ticket,evaluation()));assertEquals(1L,count())}
+    suspend fun vineyardEditMetadataDoesNotInvalidateClaims() {activeGapSeries();assertEquals(1,vineyardWriter().update(vineyardValue().copy(name="renamed",size=2.0)));assertEquals("renamed",vineyardState());assertEquals(1L,gapSeries().revision);assertFalse(gapSeries().coverageUncertain)}
+    suspend fun vineyardEditUnchangedContextPreservesPending() {val service=activeGapSeries();capture(service);vineyardWriter().update(vineyardValue());assertEquals(1L,attemptCount("CAPTURED"));assertEquals(1L,tableCount("risk_alert_audit"))}
+    suspend fun vineyardEditElevationClearsStateAndCalculations() {activeGapSeries();mutate("INSERT INTO disease_risk_model_state VALUES(2,3,4,'DOWNY_MILDEW_SECONDARY','v','x','{}',99)");vineyardWriter().update(vineyardValue().copy(elevation=501.5));assertEquals(0L,tableCount("disease_risk_model_state"));assertTrue(gapSeries().coverageUncertain)}
+    suspend fun vineyardEditTimezoneInvalidatesClaims() {activeGapSeries();vineyardWriter().update(vineyardValue().copy(timeZone="Europe/Sofia"));assertTrue(gapSeries().coverageUncertain)}
+    suspend fun vineyardEditLongitudeInvalidatesClaims() {activeGapSeries();vineyardWriter().update(vineyardValue().copy(longitude=24.0));assertTrue(gapSeries().coverageUncertain)}
+    suspend fun vineyardEditEmptyRiskPlanStillUpdatesOwnedSource() {mutate("DELETE FROM disease_risk_monitoring_configuration");assertEquals(1,vineyardWriter().update(vineyardValue().copy(latitude=43.0)));assertEquals(43.0,vineyardLatitude());assertNoCompletionWrites()}
+    suspend fun vineyardEditRemovedConfigurationStillFindsHistory() {activeGapSeries();mutate("DELETE FROM disease_risk_monitoring_configuration");mutate("DELETE FROM risk_alert_consent");vineyardWriter().update(vineyardValue().copy(latitude=43.0));assertTrue(gapSeries().coverageUncertain)}
+    suspend fun vineyardEditPendingWithoutStreamIsInvalidated() {consent(true);capture(bound(sessionManager()));vineyardWriter().update(vineyardValue().copy(latitude=43.0));assertEquals(1L,attemptCount("INVALIDATED"));assertNoCompletionWrites()}
+    suspend fun vineyardEditLoggedOutNeverCallsDao() {sessionRecord=null;assertFailsWith<VineyardContextAuthorityUnavailable>{vineyardWriter().update(vineyardValue())};assertEquals(0,vineyardWriteCalls)}
+    suspend fun vineyardEditWrongActiveOwnerNeverCallsDao() {sessionRecord=sessionRecord!!.copy(userId=9);assertFailsWith<VineyardContextAuthorityUnavailable>{vineyardWriter().update(vineyardValue())};assertEquals(0,vineyardWriteCalls)}
+    suspend fun vineyardEditMissingOwnedParentReturnsNoRow() {assertEquals(0,vineyardWriter().update(vineyardValue().copy(vineyardId=999)));assertEquals(0,vineyardWriteCalls)}
+    suspend fun vineyardEditForeignParentReturnsNoRow() {assertEquals(0,vineyardWriter().update(vineyardValue().copy(vineyardId=20)));assertEquals(0,vineyardWriteCalls)}
+    suspend fun vineyardEditInheritedRevokedPermitCannotRenew() {val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data;sessions.clearSession();sessions.createSession(1);assertFailsWith<VineyardContextAuthorityUnavailable>{withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)){vineyardWriter(sessions).update(vineyardValue())}};assertEquals(0,vineyardWriteCalls)}
+    suspend fun vineyardEditInheritedWrongScopeCannotWrite() {val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data;assertFailsWith<VineyardContextAuthorityUnavailable>{withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,20)){vineyardWriter(sessions).update(vineyardValue())}};assertEquals(0,vineyardWriteCalls)}
+    suspend fun vineyardEditInheritedForeignIssuerCannotWrite() {val foreign=sessionManager();val permit=(foreign.issueOperationPermit(1) as AppResult.Success).data;assertFailsWith<VineyardContextAuthorityUnavailable>{withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)){vineyardWriter().update(vineyardValue())}};assertEquals(0,vineyardWriteCalls)}
+    suspend fun vineyardEditQueueCannotReplaceOriginalSession():Unit=coroutineScope {
+        val sessions=sessionManager();val gate=DiseaseRiskEvaluationCoordinator();val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
+        val holder=async {gate.withExclusiveEvaluation {entered.complete(Unit);release.await()}};entered.await()
+        val edit=async(start=CoroutineStart.UNDISPATCHED){runCatching {vineyardWriter(sessions,gate).update(vineyardValue().copy(latitude=43.0))}}
+        sessions.clearSession();sessions.createSession(1);release.complete(Unit);holder.await()
+        assertIs<VineyardContextAuthorityUnavailable>(edit.await().exceptionOrNull());assertEquals(0,vineyardWriteCalls)
+    }
+    suspend fun vineyardEditFaultRollsBackSourceAndJournal() {activeGapSeries();vineyardFault=true;assertFailsWith<IllegalStateException>{vineyardWriter().update(vineyardValue().copy(latitude=43.0))};assertEquals(42.0,vineyardLatitude());assertFalse(gapSeries().coverageUncertain);assertEquals(1L,count())}
+    suspend fun vineyardEditCancellationRollsBackSourceAndJournal() {activeGapSeries();vineyardCancel=true;assertFailsWith<CancellationException>{vineyardWriter().update(vineyardValue().copy(latitude=43.0))};assertEquals(42.0,vineyardLatitude());assertFalse(gapSeries().coverageUncertain)}
+    suspend fun vineyardEditAuditFaultRollsBackEntireEdit() {activeGapSeries();boundFailureAfter="INSERT INTO risk_alert_audit";assertFailsWith<IllegalStateException>{vineyardWriter().update(vineyardValue().copy(latitude=43.0))};boundFailureAfter=null;assertEquals(42.0,vineyardLatitude());assertFalse(gapSeries().coverageUncertain)}
+    suspend fun vineyardEditBackwardsClockRollsBackEntireEdit() {activeGapSeries();automationNow=1;assertFails {vineyardWriter().update(vineyardValue().copy(latitude=43.0))};assertEquals(42.0,vineyardLatitude());assertFalse(gapSeries().coverageUncertain)}
+    suspend fun vineyardEditMalformedClaimBlocksRiskChangeBeforeDao() {activeGapSeries();mutate("UPDATE risk_alert_stream SET payload='malformed'");assertFails {vineyardWriter().update(vineyardValue().copy(latitude=43.0))};assertEquals(0,vineyardWriteCalls);assertEquals(42.0,vineyardLatitude())}
+    suspend fun vineyardEditMetadataDoesNotReadUnrelatedClaimPayload() {activeGapSeries();mutate("UPDATE risk_alert_stream SET payload='malformed'");assertEquals(1,vineyardWriter().update(vineyardValue().copy(name="renamed")));assertEquals("renamed",vineyardState())}
+    suspend fun vineyardEditOwnerTransferCallbackIsRejected() {vineyardCallback={it.execute("UPDATE vineyard SET user_id=9 WHERE vineyard_id=2")};assertFails {vineyardWriter().update(vineyardValue().copy(latitude=43.0))};assertEquals(42.0,vineyardLatitude())}
+    suspend fun vineyardEditParentDeletionCallbackIsRejected() {vineyardCallback={it.execute("DELETE FROM vineyard WHERE vineyard_id=2")};assertFails {vineyardWriter().update(vineyardValue().copy(latitude=43.0))};assertEquals(42.0,vineyardLatitude())}
+    suspend fun vineyardEditScopeOverflowStopsBeforeDao() {for(i in 10..137){mutate("INSERT INTO block(block_id,vineyard_id) VALUES($i,2)");mutate("INSERT INTO disease_risk_monitoring_configuration VALUES(2,$i,4,'BOTRYTIS','1970-01-01',0)")};assertFails {vineyardWriter().update(vineyardValue().copy(latitude=43.0))};assertEquals(0,vineyardWriteCalls)}
+    suspend fun vineyardEditPreservesLinkedButRemovesUnlinkedEvaluation() {activeGapSeries();mutate("INSERT INTO disease_risk_evaluation(evaluation_id,vineyard_id) VALUES(99,2)");vineyardWriter().update(vineyardValue().copy(elevation=501.5));assertEquals(1L,count());assertEquals(1L,tableCount("risk_alert_receipt"))}
+    suspend fun vineyardEditInstalledTriggerSharesSourceTransaction() {activeGapSeries();mutate(RiskContextCleanupTrigger.createStatement);val generation=driver.open(path).use {c ->c.prepare("SELECT generation FROM weather_source WHERE vineyard_id=2").use {check(it.step());it.getText(0)}};vineyardWriter().update(vineyardValue().copy(latitude=43.0));assertTrue(gapSeries().coverageUncertain);assertEquals(1L,count());driver.open(path).use {c ->c.prepare("SELECT generation FROM weather_source WHERE vineyard_id=2").use {check(it.step());assertNotEquals(generation,it.getText(0))}}}
+    suspend fun vineyardEditInvalidCoordinateStopsBeforeDao() {assertFailsWith<IllegalArgumentException>{vineyardWriter().update(vineyardValue().copy(latitude=Double.NaN))};assertEquals(0,vineyardWriteCalls)}
+    suspend fun vineyardEditNoRoomLeaseEscapes() {assertEquals(1,vineyardWriter().update(vineyardValue()));assertNull(active);assertEquals(0,readerLeases)}
+
 }

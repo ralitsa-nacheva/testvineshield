@@ -10,7 +10,8 @@ internal data class RiskContextMutationPlan(val scopes:List<RiskSourceMutationSc
 /** Read-only vineyard/block context selection. The eventual caller must retain its ORIGINAL session
  * guard and ONE immediate writer through selection, source edit and invalidation. An empty plan still
  * requires an owned source edit; no plan authorizes deletion, ownership transfer or child reparenting.
- * No production edit binding or trigger changes in this checkpoint.
+ * Production vineyard updates bind this selection through RiskVineyardContextWriter; other parent
+ * mutation protocols must retain the same guard/writer requirement.
  */
 internal object RiskContextMutationPlanner {
  suspend fun select(sql:RiskAlertJournalSql,owner:Long,vineyard:Long,block:Long?=null):RiskContextMutationPlan {

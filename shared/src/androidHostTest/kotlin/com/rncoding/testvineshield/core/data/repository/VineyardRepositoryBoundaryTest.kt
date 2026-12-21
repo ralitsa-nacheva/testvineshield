@@ -15,12 +15,13 @@ import kotlin.test.*
 class VineyardRepositoryBoundaryTest {
     private val dao = mockk<VineyardDao>()
     private val mapper = VineyardMapper()
+    private val writes=mockk<com.rncoding.testvineshield.core.data.disease_risk.alerts.VineyardContextWrites>()
     private val repository = VineyardRepositoryImpl(
         vineyardDao = dao, vineyardMapper = mapper, vineyardSummaryMapper = mockk(),
         blockDao = mockk(), weatherHistoryDao = mockk(), weatherCalculationsDao = mockk(),
         diseaseOccurrenceDao = mockk(), diseaseAlertDao = mockk(), blockSummaryMapper = mockk(),
         vineyardWeatherSummaryMapper = mockk(), vineyardWeatherRiskSummaryMapper = mockk(),
-        diseaseOccurrenceSummaryMapper = mockk(), diseaseAlertSummaryMapper = mockk()
+        diseaseOccurrenceSummaryMapper = mockk(), diseaseAlertSummaryMapper = mockk(), contextWrites=writes
     )
     private val entity = VineyardEntity(
         vineyardId = 10, userId = 1, name = "Vineyard", size = 1.5, country = "Bulgaria", city = "Plovdiv",
@@ -72,7 +73,7 @@ class VineyardRepositoryBoundaryTest {
         val cancelled = CancellationException("test cancellation")
         coEvery { dao.getVineyard(any(), any()) } throws cancelled
         coEvery { dao.insertVineyard(any()) } throws cancelled
-        coEvery { dao.updateVineyard(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } throws cancelled
+        coEvery { writes.update(any()) } throws cancelled
         coEvery { dao.deleteVineyard(any(), any()) } throws cancelled
         coEvery { dao.reorderVineyards(any(), any()) } throws cancelled
         coEvery { dao.getNextSortOrder(any()) } throws cancelled
@@ -85,5 +86,15 @@ class VineyardRepositoryBoundaryTest {
             val thrown = assertFailsWith<CancellationException> { operation() }
             assertSame(cancelled, thrown)
         }
+    }
+
+    @Test fun missingUpdateRemainsNotFound():Unit=runBlocking {
+        coEvery {writes.update(vineyard)} returns 0
+        assertEquals(Result.Error(DatabaseError.NotFound("Vineyard")),repository.updateVineyard(vineyard))
+    }
+    @Test fun lostUpdateAuthorityIsTyped():Unit=runBlocking {
+        coEvery {writes.update(vineyard)} throws com.rncoding.testvineshield.core.data.disease_risk.alerts.VineyardContextAuthorityUnavailable()
+        assertEquals(Result.Error(com.rncoding.testvineshield.core.domain.error.AuthError.NoActiveSession),repository.updateVineyard(vineyard))
+        coVerify(exactly=0){dao.updateVineyard(any(),any(),any(),any(),any(),any(),any(),any(),any(),any(),any(),any())}
     }
 }

@@ -427,4 +427,57 @@ class RoomRiskInputSnapshotIntegrationTest {
         io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->io.github.pasichdev.sealite.SealiteDriver(key).use {checkPreservingContextTrigger(it)}}
     }
 
+
+    private suspend fun checkBoundVineyardContextEdit(driver:androidx.sqlite.SQLiteDriver) {
+        withContext(Dispatchers.IO) {
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val root=File(context.cacheDir,"room-vineyard-edit-${UUID.randomUUID()}");check(root.mkdirs())
+            val database=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,File(root,"edit.db").absolutePath),driver)
+            try {
+                val owner=database.userDao().insertUser(UserEntity(email="vineyard-edit@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
+                seedProtectedRestoreGraph(database,owner)
+                val sessions=com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(owner)
+                val mapper=com.rncoding.testvineshield.core.data.local.mappers.VineyardMapper()
+                val vineyard=mapper.entityToDomain(assertNotNull(database.vineyardDao().getVineyard(owner,100)))
+                val repository=com.rncoding.testvineshield.core.data.repository.VineyardRepositoryImpl(
+                    vineyardDao=database.vineyardDao(),vineyardMapper=mapper,vineyardSummaryMapper=com.rncoding.testvineshield.core.data.local.mappers.VineyardSummaryMapper(),
+                    blockDao=database.blockDao(),weatherHistoryDao=database.weatherHistoryDao(),weatherCalculationsDao=database.weatherCalculationsDao(),
+                    diseaseOccurrenceDao=database.diseaseOccurrenceDao(),diseaseAlertDao=database.diseaseAlertDao(),
+                    blockSummaryMapper=com.rncoding.testvineshield.core.data.local.mappers.BlockSummaryMapper(),
+                    vineyardWeatherSummaryMapper=com.rncoding.testvineshield.core.data.local.mappers.VineyardWeatherSummaryMapper(),
+                    vineyardWeatherRiskSummaryMapper=com.rncoding.testvineshield.core.data.local.mappers.VineyardWeatherRiskSummaryMapper(),
+                    diseaseOccurrenceSummaryMapper=com.rncoding.testvineshield.core.data.local.mappers.DiseaseOccurrenceSummaryMapper(),
+                    diseaseAlertSummaryMapper=com.rncoding.testvineshield.core.data.local.mappers.DiseaseAlertSummaryMapper(),
+                    database=database,sessions=sessions,clock=com.rncoding.testvineshield.core.data.time.SystemAppClock()
+                )
+                val tx=RoomRiskSnapshotTransactions(database)
+                tx.write {it.execute("UPDATE risk_alert_receipt SET evaluation_id=100")}
+                val type=DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS
+                val before=tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()}
+                val metadata=repository.updateVineyard(vineyard.copy(name="renamed"))
+                assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<*>>(metadata,"Metadata update failed: $metadata")
+                assertEquals(before,tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()})
+                val edited=vineyard.copy(name="edited",latitude=42.0,longitude=23.0,timeZone="UTC",elevation=500.5)
+                val changed=repository.updateVineyard(edited)
+                assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<*>>(changed,"Context update failed: $changed")
+                val after=tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()}
+                assertEquals(before.revision+1,after.revision)
+                assertEquals(42.0,database.vineyardDao().getVineyard(owner,100)!!.latitude)
+                database.useReaderConnection {c ->
+                    c.usePrepared("SELECT evaluation_id FROM risk_alert_receipt") {check(it.step());assertEquals(100L,it.getLong(0));assertFalse(it.step())}
+                    c.usePrepared("SELECT count(*) FROM disease_risk_model_state") {check(it.step());assertEquals(0L,it.getLong(0))}
+                }
+                val permit=(sessions.issueOperationPermit(owner) as com.rncoding.testvineshield.core.domain.error.Result.Success).data
+                sessions.clearSession();sessions.createSession(owner)
+                val denied=withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,100)) {repository.updateVineyard(edited.copy(name="must-not-save"))}
+                assertEquals(com.rncoding.testvineshield.core.domain.error.Result.Error(com.rncoding.testvineshield.core.domain.error.AuthError.NoActiveSession),denied)
+                assertEquals("edited",database.vineyardDao().getVineyard(owner,100)!!.name)
+            } finally {database.close();check(root.deleteRecursively())}
+        }
+    }
+    @Test fun vineyardRepositoryEditInvalidatesOnGeneratedRoomWriter():Unit=runBlocking {checkBoundVineyardContextEdit(androidx.sqlite.driver.bundled.BundledSQLiteDriver())}
+    @Test fun keyedVineyardRepositoryEditInvalidatesOnGeneratedRoomWriter():Unit=runBlocking {
+        io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->io.github.pasichdev.sealite.SealiteDriver(key).use {checkBoundVineyardContextEdit(it)}}
+    }
+
 }

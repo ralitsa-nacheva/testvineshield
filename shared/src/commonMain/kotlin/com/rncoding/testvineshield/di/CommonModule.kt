@@ -421,6 +421,9 @@ val commonModule =
                 vineyardWeatherRiskSummaryMapper = get(),
                 diseaseOccurrenceSummaryMapper = get(),
                 diseaseAlertSummaryMapper = get(),
+                database = get<VineshieldDatabase>(),
+                sessions = get(),
+                clock = get(),
                 evaluationCoordinator = get()
             )
         }

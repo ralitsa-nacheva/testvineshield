@@ -11,6 +11,8 @@ import com.rncoding.testvineshield.core.data.local.database.entities.VineyardEnt
 import com.rncoding.testvineshield.core.domain.error.DatabaseError
 import com.rncoding.testvineshield.core.domain.error.Result
 import com.rncoding.testvineshield.core.domain.repository.VineyardRepository
+import com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager
+import com.rncoding.testvineshield.core.domain.security.SessionManager
 import com.rncoding.testvineshield.di.commonModule
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -73,7 +75,11 @@ class VineyardOwnershipAndOrderTest {
 
     @Test fun missingAndForeignLookupHaveTheSameDomainError(): Unit = runBlocking {
         val application = koinApplication {
-            modules(commonModule, module { single<VineshieldDatabase> { database } })
+            modules(commonModule, module {
+                single<VineshieldDatabase> { database }
+                // This isolated graph has no platform SecureStorage; use the seeded owner.
+                single<SessionManager> { riskTestSessionManager(owner) }
+            })
         }
         try {
             val repository = application.koin.get<VineyardRepository>()

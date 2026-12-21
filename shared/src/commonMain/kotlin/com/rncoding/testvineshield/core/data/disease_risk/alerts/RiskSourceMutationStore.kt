@@ -12,6 +12,7 @@ internal data class RiskSourceMutationScope(val vineyardId:Long,val blockId:Long
 }
 internal enum class RiskSourceMutationKind(val reason:RiskAlertInvalidationReason) {
  CONFIGURATION(RiskAlertInvalidationReason.CONFIGURATION_CHANGED),
+ CONTEXT(RiskAlertInvalidationReason.EVIDENCE_REVISED),
  HOST_EVIDENCE(RiskAlertInvalidationReason.EVIDENCE_REVISED),
  WEATHER(RiskAlertInvalidationReason.WEATHER_REPLACED)
 }

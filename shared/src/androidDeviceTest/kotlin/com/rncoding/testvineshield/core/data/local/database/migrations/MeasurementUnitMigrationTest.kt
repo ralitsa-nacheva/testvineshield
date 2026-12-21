@@ -11,6 +11,8 @@ import com.rncoding.testvineshield.core.data.local.database.buildVineshieldDatab
 import com.rncoding.testvineshield.core.domain.datamodels.units.*
 import com.rncoding.testvineshield.core.data.local.mappers.*
 import com.rncoding.testvineshield.core.domain.repository.*
+import com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager
+import com.rncoding.testvineshield.core.domain.security.SessionManager
 import com.rncoding.testvineshield.di.commonModule
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
@@ -75,7 +77,11 @@ class MeasurementUnitMigrationTest {
             try { SchemaV1Fixture.statements.forEach { old.execSQL(it) } } finally { old.close() }
             val migrated = buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context, name))
             database = migrated
-            val app = koinApplication { modules(commonModule, module { single<VineshieldDatabase> { migrated } }) }
+            val app = koinApplication { modules(commonModule, module {
+                single<VineshieldDatabase> { migrated }
+                // This isolated graph has no platform SecureStorage; use the seeded owner.
+                single<SessionManager> { riskTestSessionManager(1L) }
+            }) }
             try {
                 val vineyardRepository = app.koin.get<VineyardRepository>()
                 val blockRepository = app.koin.get<BlockRepository>()
