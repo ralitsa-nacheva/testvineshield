@@ -24,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 
 import kotlin.test.Test
+import kotlin.test.assertSame
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -244,7 +245,7 @@ class UpdateBlockUseCaseTest {
 
         coEvery {
             blockRepository.updateBlock(any())
-        } returns true
+        } returns Result.Success(Unit)
 
         val result = useCase(block(name = "South Block"))
 
@@ -277,7 +278,7 @@ class UpdateBlockUseCaseTest {
 
         coEvery {
             blockRepository.updateBlock(capture(captured))
-        } returns true
+        } returns Result.Success(Unit)
 
         val input = block(name = "  North Block  ").copy(
             vineVariety = "  Merlot  ",
@@ -306,7 +307,7 @@ class UpdateBlockUseCaseTest {
 
         coEvery {
             blockRepository.updateBlock(any())
-        } returns false
+        } returns Result.Error(BlockError.NotFound)
 
         val result = useCase(block())
 
@@ -339,5 +340,22 @@ class UpdateBlockUseCaseTest {
         assertFailsWith<CancellationException> {
             useCase(block())
         }
+    }
+
+    @Test fun repositoryAuthorityLossRemainsAnAuthError(): Unit = runBlocking {
+        givenExistingBlock()
+        coEvery { blockRepository.updateBlock(any()) } returns Result.Error(AuthError.NoActiveSession)
+        assertEquals(Result.Error(AuthError.NoActiveSession), useCase(block()))
+    }
+
+    @Test fun repositoryTypedDatabaseFailureIsPreserved(): Unit = runBlocking {
+        givenExistingBlock()
+        val failure = com.rncoding.testvineshield.core.domain.error.DatabaseError.Unknown(
+            com.rncoding.testvineshield.core.domain.error.DatabaseError.Operation.UPDATE,
+            IllegalStateException("controlled update failure")
+        )
+        coEvery { blockRepository.updateBlock(any()) } returns Result.Error(failure)
+        val error = assertIs<Result.Error<*>>(useCase(block()))
+        assertSame(failure, error.error)
     }
 }

@@ -2,6 +2,8 @@
 package com.rncoding.testvineshield.core.domain.repository
 
 import com.rncoding.testvineshield.core.domain.datamodels.BlockDomainModel
+import com.rncoding.testvineshield.core.domain.error.AppError
+import com.rncoding.testvineshield.core.domain.error.Result
 import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.LocalDate
 import com.rncoding.testvineshield.core.domain.datamodels.enums.PhenologicalStage
@@ -30,7 +32,7 @@ interface BlockRepository {
 
     suspend fun updateBlock(
         block: BlockDomainModel
-    ): Boolean
+    ): Result<Unit, AppError>
 
     suspend fun deleteBlock(
         vineyardId: Long,

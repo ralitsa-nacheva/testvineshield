@@ -371,7 +371,11 @@ val commonModule =
         single<BlockRepository> {
             BlockRepositoryImpl(
                 blockDao = get(),
-                blockMapper = get()
+                blockMapper = get(),
+                database = get<VineshieldDatabase>(),
+                sessions = get(),
+                clock = get(),
+                evaluationCoordinator = get()
             )
         }
 

@@ -78,13 +78,7 @@ class UpdateBlockUseCase(
             )
 
             // 7. Update the existing block
-            val updated = blockRepository.updateBlock(normalizedBlock)
-
-            if (updated) {
-                Result.Success(Unit)
-            } else {
-                Result.Error(BlockError.NotFound)
-            }
+            blockRepository.updateBlock(normalizedBlock)
 
         } catch (e: CancellationException) {
             throw e

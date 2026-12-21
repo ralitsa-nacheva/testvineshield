@@ -979,4 +979,63 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     suspend fun vineyardEditInvalidCoordinateStopsBeforeDao() {assertFailsWith<IllegalArgumentException>{vineyardWriter().update(vineyardValue().copy(latitude=Double.NaN))};assertEquals(0,vineyardWriteCalls)}
     suspend fun vineyardEditNoRoomLeaseEscapes() {assertEquals(1,vineyardWriter().update(vineyardValue()));assertNull(active);assertEquals(0,readerLeases)}
 
+    private var blockWriteCalls=0
+    private var blockFault=false
+    private var blockCancel=false
+    private var blockCallback:suspend(RiskAlertJournalSql)->Unit={}
+    private fun blockValue()=com.rncoding.testvineshield.core.domain.datamodels.BlockDomainModel(3,2,"edited",null,"Merlot","red","SO4",null,null,null,null)
+    private fun blockWriter(sessions:SessionManager=sessionManager(),gate:DiseaseRiskEvaluationCoordinator=DiseaseRiskEvaluationCoordinator())=RiskBlockContextWriter(tx,sessions,automationClock,gate) {sql,b ->
+        blockWriteCalls++
+        // Same stage history behavior as the installed production trigger; native tests use the real trigger.
+        val old=sql.statement("SELECT phenological_stage,stage_observed_on FROM block WHERE block_id=?1 AND vineyard_id=?2") {s ->s.bindLong(1,b.blockId);s.bindLong(2,b.vineyardId);if(s.step())listOf(if(s.isNull(0))null else s.getText(0),if(s.isNull(1))null else s.getText(1)) else null}
+        sql.execute("UPDATE block SET name=?1,phenological_stage=?2,stage_observed_on=?3 WHERE block_id=?4 AND vineyard_id=?5",b.name,b.phenologicalStage?.dbValue,b.stageObservedOn?.toString(),b.blockId,b.vineyardId)
+        val changed=sql.statement("SELECT changes()") {check(it.step());it.getLong(0).toInt()}
+        if(changed==1 && b.phenologicalStage!=null && b.stageObservedOn!=null && old!=listOf(b.phenologicalStage.dbValue,b.stageObservedOn.toString())) {
+            sql.execute("INSERT INTO block_stage_observation VALUES(?1,?2,?3) ON CONFLICT(block_id,observed_on) DO UPDATE SET stage=excluded.stage",b.blockId,b.stageObservedOn.toString(),b.phenologicalStage.dbValue)
+        }
+        blockCallback(sql)
+        if(blockCancel)throw CancellationException("controlled block cancellation")
+        if(blockFault)error("controlled block failure")
+        changed
+    }
+    private fun flowering()=blockValue().copy(phenologicalStage=com.rncoding.testvineshield.core.domain.datamodels.enums.PhenologicalStage.FLOWERING,stageObservedOn=kotlinx.datetime.LocalDate(1970,1,1))
+    private fun blockStage()=driver.open(path).use {c ->c.prepare("SELECT phenological_stage FROM block WHERE block_id=3").use {check(it.step());if(it.isNull(0))null else it.getText(0)}}
+    suspend fun blockEditStageInvalidatesClaimsAndPending() {val service=activeGapSeries();val ticket=capture(service);assertEquals(1,blockWriter().update(flowering()));assertEquals("flowering",blockStage());assertTrue(gapSeries().coverageUncertain);assertEquals(1L,attemptCount("INVALIDATED"));assertFalse(service.commit(ticket,evaluation()));assertEquals(1L,count())}
+    suspend fun blockEditMetadataKeepsClaims() {activeGapSeries();val before=tx.read {RiskInputGapStore.observe(it,1,2,3,4,type)};assertEquals(1,blockWriter().update(blockValue().copy(name="renamed",area=2.0)));assertEquals(before,tx.read {RiskInputGapStore.observe(it,1,2,3,4,type)});assertNull(blockStage())}
+    suspend fun blockEditSameStageAndDateKeepsClaims() {blockWriter().update(flowering());activeGapSeries();val before=tx.read {RiskInputGapStore.observe(it,1,2,3,4,type)};blockWriter().update(flowering().copy(name="renamed"));assertEquals(before,tx.read {RiskInputGapStore.observe(it,1,2,3,4,type)});assertEquals(1L,tableCount("block_stage_observation"))}
+    suspend fun blockEditDateRevisionInvalidatesClaims() {blockWriter().update(flowering());activeGapSeries();blockWriter().update(flowering().copy(stageObservedOn=kotlinx.datetime.LocalDate(1970,1,2)));assertTrue(gapSeries().coverageUncertain);assertEquals(2L,tableCount("block_stage_observation"))}
+    suspend fun blockEditClearingCurrentKeepsHistoricalStage() {blockWriter().update(flowering());activeGapSeries();blockWriter().update(blockValue());assertTrue(gapSeries().coverageUncertain);assertNull(blockStage());assertEquals(1L,tableCount("block_stage_observation"))}
+    suspend fun blockEditHistoricalSameDateIsAmendedAtomically() {blockWriter().update(flowering());activeGapSeries();blockWriter().update(flowering().copy(phenologicalStage=com.rncoding.testvineshield.core.domain.datamodels.enums.PhenologicalStage.HARVEST));assertTrue(gapSeries().coverageUncertain);assertEquals("harvest",blockStage());assertEquals(1L,tableCount("block_stage_observation"))}
+    suspend fun blockEditUndatedLegacyStageIsNotInferred() {activeGapSeries();blockWriter().update(flowering().copy(stageObservedOn=null));assertTrue(gapSeries().coverageUncertain);assertEquals(0L,tableCount("block_stage_observation"))}
+    suspend fun blockEditLoggedOutNeverCallsDao() {sessionRecord=null;assertFailsWith<BlockContextAuthorityUnavailable>{blockWriter().update(flowering())};assertEquals(0,blockWriteCalls)}
+    suspend fun blockEditForeignParentReturnsNoRow() {sessionRecord=sessionRecord!!.copy(userId=9);assertEquals(0,blockWriter().update(flowering()));assertEquals(0,blockWriteCalls)}
+    suspend fun blockEditMissingChildReturnsNoRow() {assertEquals(0,blockWriter().update(flowering().copy(blockId=999)));assertEquals(0,blockWriteCalls)}
+    suspend fun blockEditWrongParentReturnsNoRow() {assertEquals(0,blockWriter().update(flowering().copy(vineyardId=20)));assertEquals(0,blockWriteCalls)}
+    suspend fun blockEditRevokedInheritedPermitCannotRenew() {val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data;sessions.clearSession();sessions.createSession(1);assertFailsWith<BlockContextAuthorityUnavailable>{withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)){blockWriter(sessions).update(flowering())}};assertEquals(0,blockWriteCalls)}
+    suspend fun blockEditWrongInheritedScopeIsDenied() {val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data;assertFailsWith<BlockContextAuthorityUnavailable>{withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,20)){blockWriter(sessions).update(flowering())}};assertEquals(0,blockWriteCalls)}
+    suspend fun blockEditForeignIssuerIsDenied() {val permit=(sessionManager().issueOperationPermit(1) as AppResult.Success).data;assertFailsWith<BlockContextAuthorityUnavailable>{withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)){blockWriter().update(flowering())}};assertEquals(0,blockWriteCalls)}
+    suspend fun blockEditQueueRetainsOriginalSession():Unit=coroutineScope {
+        val sessions=sessionManager();val gate=DiseaseRiskEvaluationCoordinator();val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
+        val holder=async {gate.withExclusiveEvaluation {entered.complete(Unit);release.await()}};entered.await()
+        val edit=async(start=CoroutineStart.UNDISPATCHED){runCatching {blockWriter(sessions,gate).update(flowering())}}
+        sessions.clearSession();sessions.createSession(1);release.complete(Unit);holder.await()
+        assertIs<BlockContextAuthorityUnavailable>(edit.await().exceptionOrNull());assertEquals(0,blockWriteCalls)
+    }
+    suspend fun blockEditFaultRollsBackStageHistoryAndClaims() {activeGapSeries();blockFault=true;assertFails{blockWriter().update(flowering())};assertNull(blockStage());assertEquals(0L,tableCount("block_stage_observation"));assertFalse(gapSeries().coverageUncertain)}
+    suspend fun blockEditCancellationRollsBackStageHistoryAndClaims() {activeGapSeries();blockCancel=true;assertFailsWith<CancellationException>{blockWriter().update(flowering())};assertNull(blockStage());assertEquals(0L,tableCount("block_stage_observation"));assertFalse(gapSeries().coverageUncertain)}
+    suspend fun blockEditAuditFaultRollsBackHistory() {activeGapSeries();boundFailureAfter="INSERT INTO risk_alert_audit";assertFails{blockWriter().update(flowering())};boundFailureAfter=null;assertNull(blockStage());assertEquals(0L,tableCount("block_stage_observation"));assertFalse(gapSeries().coverageUncertain)}
+    suspend fun blockEditBackwardsClockRollsBackHistory() {activeGapSeries();automationNow=1;assertFails{blockWriter().update(flowering())};assertNull(blockStage());assertEquals(0L,tableCount("block_stage_observation"))}
+    suspend fun blockEditMalformedClaimStopsBeforeDao() {activeGapSeries();mutate("UPDATE risk_alert_stream SET payload='malformed'");assertFails{blockWriter().update(flowering())};assertEquals(0,blockWriteCalls)}
+    suspend fun blockEditMetadataDoesNotDecodeMalformedClaim() {activeGapSeries();mutate("UPDATE risk_alert_stream SET payload='malformed'");assertEquals(1,blockWriter().update(blockValue().copy(name="renamed")))}
+    suspend fun blockEditRemovedConfigurationStillInvalidates() {activeGapSeries();mutate("DELETE FROM disease_risk_monitoring_configuration");mutate("DELETE FROM risk_alert_consent");blockWriter().update(flowering());assertTrue(gapSeries().coverageUncertain)}
+    suspend fun blockEditPendingWithoutStreamIsInvalidated() {consent(true);capture(bound(sessionManager()));blockWriter().update(flowering());assertEquals(1L,attemptCount("INVALIDATED"));assertNoCompletionWrites()}
+    suspend fun blockEditEmptyPlanStillRecordsStage() {mutate("DELETE FROM disease_risk_monitoring_configuration");assertEquals(1,blockWriter().update(flowering()));assertEquals("flowering",blockStage());assertEquals(1L,tableCount("block_stage_observation"));assertNoCompletionWrites()}
+    suspend fun blockEditReparentCallbackIsRejected() {blockCallback={it.execute("UPDATE block SET vineyard_id=20 WHERE block_id=3")};assertFails{blockWriter().update(flowering())};assertNull(blockStage());assertEquals(0L,tableCount("block_stage_observation"))}
+    suspend fun blockEditOwnerTransferCallbackIsRejected() {blockCallback={it.execute("UPDATE vineyard SET user_id=9 WHERE vineyard_id=2")};assertFails{blockWriter().update(flowering())};assertNull(blockStage())}
+    suspend fun blockEditDeletionCallbackIsRejected() {blockCallback={it.execute("DELETE FROM block WHERE block_id=3")};assertFails{blockWriter().update(flowering())};assertNull(blockStage())}
+    suspend fun blockEditPreservesLinkedAndSiblingEvaluations() {activeGapSeries();mutate("UPDATE disease_risk_evaluation SET block_id=3 WHERE evaluation_id=1");mutate("INSERT INTO disease_risk_evaluation(evaluation_id,vineyard_id,block_id) VALUES(98,2,3),(99,2,30)");blockWriter().update(flowering());assertEquals(2L,count());assertEquals(1L,tableCount("risk_alert_receipt"))}
+    suspend fun blockEditResetsOnlyAffectedBlockState() {activeGapSeries();mutate("INSERT INTO disease_risk_model_state VALUES(2,3,4,'DOWNY_MILDEW_SECONDARY','v','x','{}',99),(2,30,4,'DOWNY_MILDEW_SECONDARY','v','x','{}',99)");blockWriter().update(flowering());assertEquals(1L,tableCount("disease_risk_model_state"))}
+    suspend fun blockEditDoesNotDecodeSiblingHistory() {activeGapSeries();mutate("INSERT INTO block(block_id,vineyard_id) VALUES(30,2)");mutate("INSERT INTO risk_alert_stream(stream_key,owner_id,vineyard_id,block_id,disease_id,revision,assessment_key,payload) VALUES('sibling',1,2,30,4,1,'sibling-assessment','malformed')");assertEquals(1,blockWriter().update(flowering()));assertTrue(gapSeries().coverageUncertain)}
+    suspend fun blockEditNoConnectionEscapes() {assertEquals(1,blockWriter().update(flowering()));assertNull(active);assertEquals(0,readerLeases)}
+
 }

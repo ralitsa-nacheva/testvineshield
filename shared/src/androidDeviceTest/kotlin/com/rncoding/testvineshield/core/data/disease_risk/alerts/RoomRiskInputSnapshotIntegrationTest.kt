@@ -480,4 +480,51 @@ class RoomRiskInputSnapshotIntegrationTest {
         io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->io.github.pasichdev.sealite.SealiteDriver(key).use {checkBoundVineyardContextEdit(it)}}
     }
 
+    private suspend fun checkBoundBlockContextEdit(driver:androidx.sqlite.SQLiteDriver) {
+        withContext(Dispatchers.IO) {
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val root=File(context.cacheDir,"room-block-edit-${UUID.randomUUID()}");check(root.mkdirs())
+            val database=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,File(root,"edit.db").absolutePath),driver)
+            try {
+                val owner=database.userDao().insertUser(UserEntity(email="block-edit@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
+                seedProtectedRestoreGraph(database,owner)
+                val sessions=com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(owner)
+                val mapper=com.rncoding.testvineshield.core.data.local.mappers.BlockMapper()
+                val original=mapper.toDomain(assertNotNull(database.blockDao().getBlockById(100,100)))
+                val repository=com.rncoding.testvineshield.core.data.repository.BlockRepositoryImpl(
+                    database.blockDao(),mapper,database,sessions,com.rncoding.testvineshield.core.data.time.SystemAppClock()
+                )
+                val tx=RoomRiskSnapshotTransactions(database)
+                tx.write {it.execute("UPDATE risk_alert_receipt SET evaluation_id=100")}
+                val type=DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS
+                val before=tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()}
+                val metadata=repository.updateBlock(original.copy(name="renamed",area=null))
+                assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<*>>(metadata,"Metadata update failed: $metadata")
+                assertEquals(before,tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()})
+                val date=kotlinx.datetime.LocalDate(2026,12,21)
+                val stage=com.rncoding.testvineshield.core.domain.datamodels.enums.PhenologicalStage.HARVEST
+                val edited=original.copy(name="edited",phenologicalStage=stage,stageObservedOn=date)
+                val changed=repository.updateBlock(edited)
+                assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<*>>(changed,"Stage update failed: $changed")
+                val after=tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()}
+                assertEquals(before.revision+1,after.revision)
+                assertEquals(stage,database.blockDao().getStageObservation(100,100,date)?.stage)
+                database.useReaderConnection {c ->
+                    c.usePrepared("SELECT evaluation_id FROM risk_alert_receipt") {check(it.step());assertEquals(100L,it.getLong(0));assertFalse(it.step())}
+                    c.usePrepared("SELECT count(*) FROM disease_risk_model_state WHERE block_id=100") {check(it.step());assertEquals(0L,it.getLong(0))}
+                }
+                assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<*>>(repository.updateBlock(edited.copy(phenologicalStage=null,stageObservedOn=null)))
+                assertEquals(stage,database.blockDao().getStageObservation(100,100,date)?.stage)
+                val permit=(sessions.issueOperationPermit(owner) as com.rncoding.testvineshield.core.domain.error.Result.Success).data
+                sessions.clearSession();sessions.createSession(owner)
+                val denied=withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,100)) {repository.updateBlock(edited.copy(name="must-not-save"))}
+                assertEquals(com.rncoding.testvineshield.core.domain.error.AuthError.NoActiveSession,assertIs<com.rncoding.testvineshield.core.domain.error.Result.Error<*>>(denied).error)
+                assertEquals("edited",database.blockDao().getBlockById(100,100)!!.name)
+            } finally {database.close();check(root.deleteRecursively())}
+        }
+    }
+    @Test fun blockRepositoryStageEditInvalidatesOnGeneratedRoomWriter():Unit=runBlocking {checkBoundBlockContextEdit(androidx.sqlite.driver.bundled.BundledSQLiteDriver())}
+    @Test fun keyedBlockRepositoryStageEditInvalidatesOnGeneratedRoomWriter():Unit=runBlocking {
+        io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->io.github.pasichdev.sealite.SealiteDriver(key).use {checkBoundBlockContextEdit(it)}}
+    }
 }

@@ -89,7 +89,7 @@ class MeasurementUnitMigrationTest {
                 assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<*>>(
                     vineyardRepository.updateVineyard(vineyard.copy(sizeUnit = AreaUnit.HECTARE)))
                 val block = assertNotNull(blockRepository.getBlock(10, 20))
-                assertTrue(blockRepository.updateBlock(block.copy(areaUnit = AreaUnit.SQUARE_METRE, rowSpacingUnit = LengthUnit.METRE)))
+                assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<*>>(blockRepository.updateBlock(block.copy(areaUnit = AreaUnit.SQUARE_METRE, rowSpacingUnit = LengthUnit.METRE)))
                 assertEquals(AreaUnit.SQUARE_METRE, vineyardRepository.observeBlockSummaries(10).first().single().areaUnit)
             } finally { app.close() }
             migrated.close(); database = null

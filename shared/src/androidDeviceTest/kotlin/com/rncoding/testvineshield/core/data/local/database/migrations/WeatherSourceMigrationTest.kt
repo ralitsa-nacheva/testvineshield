@@ -105,8 +105,8 @@ class WeatherSourceMigrationTest {
             assertEquals(com.rncoding.testvineshield.core.domain.datamodels.enums.PhenologicalStage.FLOWERING, original.phenologicalStage)
             assertNull(original.stageObservedOn)
             val recorded = original.copy(stageObservedOn = date)
-            val repo = com.rncoding.testvineshield.core.data.repository.BlockRepositoryImpl(dao, BlockMapper())
-            assertTrue(repo.updateBlock(BlockMapper().toDomain(recorded)))
+            val repo = com.rncoding.testvineshield.core.data.repository.BlockRepositoryImpl(dao, BlockMapper(), db, com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(1L), com.rncoding.testvineshield.core.data.time.SystemAppClock())
+            assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<*>>(repo.updateBlock(BlockMapper().toDomain(recorded)))
             assertEquals(recorded, dao.getBlockById(10, 20))
         } finally {
             db.close()
@@ -131,10 +131,10 @@ class WeatherSourceMigrationTest {
         try {
             val dao = db.blockDao()
             val mapper = BlockMapper()
-            val repo = com.rncoding.testvineshield.core.data.repository.BlockRepositoryImpl(dao, mapper)
+            val repo = com.rncoding.testvineshield.core.data.repository.BlockRepositoryImpl(dao, mapper, db, com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(1L), com.rncoding.testvineshield.core.data.time.SystemAppClock())
             val original = mapper.toDomain(assertNotNull(dao.getBlockById(10, 20)))
             assertEquals(flowering, dao.getStageObservation(10, 20, firstDate)?.stage)
-            assertTrue(repo.updateBlock(original.copy(phenologicalStage = harvest, stageObservedOn = secondDate)))
+            assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<*>>(repo.updateBlock(original.copy(phenologicalStage = harvest, stageObservedOn = secondDate)))
             assertEquals(listOf(secondDate, firstDate), repo.getRecentStageObservations(1, 10, 20).map { it.observedOn })
             assertTrue(repo.getRecentStageObservations(999, 10, 20).isEmpty())
 
@@ -143,7 +143,7 @@ class WeatherSourceMigrationTest {
             )
             assertEquals(flowering, provider.getHostContext(10, 20, 1, firstDate).phenologicalStage)
             assertNull(provider.getHostContext(10, 20, 1, kotlinx.datetime.LocalDate(2024, 5, 18)).phenologicalStage)
-            assertTrue(repo.updateBlock(original.copy(phenologicalStage = null, stageObservedOn = null)))
+            assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<*>>(repo.updateBlock(original.copy(phenologicalStage = null, stageObservedOn = null)))
             assertEquals(harvest, dao.getStageObservation(10, 20, secondDate)?.stage)
             assertTrue(repo.deleteBlock(10, 20))
             assertTrue(repo.getRecentStageObservations(1, 10, 20).isEmpty())

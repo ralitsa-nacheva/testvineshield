@@ -34,14 +34,14 @@ class BlockOptionalContractTest {
     @Test fun updatePreservesFractionalValues() = runTest {
         val fraction = unknown.copy(blockId = 20, area = 1.25, rowSpacing = 2.45)
         coEvery { blocks.getBlock(10, 20) } returns unknown.copy(blockId = 20)
-        coEvery { blocks.updateBlock(any()) } returns true
+        coEvery { blocks.updateBlock(any()) } returns com.rncoding.testvineshield.core.domain.error.Result.Success(Unit)
         assertIs<Result.Success<Unit>>(update(fraction))
         coVerify { blocks.updateBlock(fraction) }
     }
     @Test fun explicitClearIsForwardedAndReadBackAsUnknown() = runTest {
         val cleared = unknown.copy(blockId = 20)
         coEvery { blocks.getBlock(10, 20) } returns cleared
-        coEvery { blocks.updateBlock(any()) } returns true
+        coEvery { blocks.updateBlock(any()) } returns com.rncoding.testvineshield.core.domain.error.Result.Success(Unit)
         assertIs<Result.Success<Unit>>(update(cleared))
         val loaded = assertIs<Result.Success<BlockDomainModel>>(get(10, 20)).data
         assertNull(loaded.plantedAt); assertNull(loaded.area); assertNull(loaded.rowCount); assertNull(loaded.rowSpacing)

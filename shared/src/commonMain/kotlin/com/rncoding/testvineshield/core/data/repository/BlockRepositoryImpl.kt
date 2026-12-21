@@ -11,10 +11,35 @@ import com.rncoding.testvineshield.core.domain.datamodels.enums.PhenologicalStag
 import com.rncoding.testvineshield.core.domain.datamodels.BlockStageObservation
 import kotlinx.coroutines.flow.map
 
-class BlockRepositoryImpl(
+import androidx.room.RoomDatabase
+import com.rncoding.testvineshield.core.data.disease_risk.alerts.*
+import com.rncoding.testvineshield.core.domain.security.SessionManager
+import com.rncoding.testvineshield.core.domain.time.AppClock
+import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskEvaluationCoordinator
+import com.rncoding.testvineshield.core.domain.error.*
+import com.rncoding.testvineshield.core.domain.error.Result
+import kotlinx.coroutines.CancellationException
+
+class BlockRepositoryImpl internal constructor(
     private val blockDao: BlockDao,
-    private val blockMapper: BlockMapper
+    private val blockMapper: BlockMapper,
+    private val contextWrites: BlockContextWrites
 ) : BlockRepository {
+    constructor(blockDao: BlockDao, blockMapper: BlockMapper, database: RoomDatabase,
+        sessions: SessionManager, clock: AppClock,
+        evaluationCoordinator: DiseaseRiskEvaluationCoordinator = DiseaseRiskEvaluationCoordinator()
+    ) : this(blockDao, blockMapper, RiskBlockContextWriter(RoomRiskSnapshotTransactions(database), sessions,
+        clock, evaluationCoordinator) { _, block ->
+        blockDao.updateBlockFields(
+            vineyardId = block.vineyardId, blockId = block.blockId, name = block.name,
+            area = block.area, vineVariety = block.vineVariety, color = block.color,
+            rootStock = block.rootStock, rowCount = block.rowCount, rowSpacing = block.rowSpacing,
+            plantedAt = block.plantedAt, phenologicalStage = block.phenologicalStage,
+            areaUnit = block.areaUnit, rowSpacingUnit = block.rowSpacingUnit,
+            stageObservedOn = block.stageObservedOn
+        )
+    })
+
     override fun observeStagesOn(
         ownerId: Long, vineyardId: Long, date: LocalDate
     ): Flow<Map<Long, PhenologicalStage>> =
@@ -71,30 +96,17 @@ class BlockRepositoryImpl(
         return id.takeIf { it > 0L }
     }
 
-    override suspend fun updateBlock(
-        block: BlockDomainModel
-    ): Boolean {
-        require(block.blockId > 0L)
-        require(block.vineyardId > 0L)
-
-        val affectedRows = blockDao.updateBlockFields(
-            vineyardId = block.vineyardId,
-            blockId = block.blockId,
-            name = block.name,
-            area = block.area,
-            vineVariety = block.vineVariety,
-            color = block.color,
-            rootStock = block.rootStock,
-            rowCount = block.rowCount,
-            rowSpacing = block.rowSpacing,
-            plantedAt = block.plantedAt,
-            phenologicalStage = block.phenologicalStage,
-            areaUnit = block.areaUnit,
-            rowSpacingUnit = block.rowSpacingUnit,
-            stageObservedOn = block.stageObservedOn
-        )
-
-        return affectedRows > 0
+    override suspend fun updateBlock(block: BlockDomainModel): Result<Unit, AppError> {
+        require(block.blockId > 0L && block.vineyardId > 0L)
+        return try {
+            if (contextWrites.update(block) == 1) Result.Success(Unit) else Result.Error(BlockError.NotFound)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: BlockContextAuthorityUnavailable) {
+            Result.Error(AuthError.NoActiveSession)
+        } catch (e: Exception) {
+            Result.Error(DatabaseError.Unknown(DatabaseError.Operation.UPDATE, e))
+        }
     }
 
     override suspend fun deleteBlock(
