@@ -527,4 +527,62 @@ class RoomRiskInputSnapshotIntegrationTest {
     @Test fun keyedBlockRepositoryStageEditInvalidatesOnGeneratedRoomWriter():Unit=runBlocking {
         io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->io.github.pasichdev.sealite.SealiteDriver(key).use {checkBoundBlockContextEdit(it)}}
     }
+    private suspend fun checkQueuedMonitoringAuthority(driver:androidx.sqlite.SQLiteDriver,operation:String) {
+        withContext(Dispatchers.IO) {
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val root=File(context.cacheDir,"room-monitoring-queue-${UUID.randomUUID()}");check(root.mkdirs())
+            val database=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,File(root,"queue.db").absolutePath),driver)
+            try {
+                val owner=database.userDao().insertUser(UserEntity(email="monitoring-queue@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
+                seedProtectedRestoreGraph(database,owner)
+                com.rncoding.testvineshield.core.data.local.database.seed.DiseaseCatalogueSeeder(database).seed()
+                val sessions=com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(owner)
+                val gate=DiseaseRiskEvaluationCoordinator()
+                val repository=DiseaseRiskMonitoringConfigurationRepositoryImpl(database.diseaseRiskMonitoringConfigurationDao(),gate,database,sessions,com.rncoding.testvineshield.core.data.time.SystemAppClock())
+                val original=repository.getEnabledConfigurationsForVineyard(100).single()
+                val tx=RoomRiskSnapshotTransactions(database)
+                val before=tx.read {RiskInputGapStore.observe(it,owner,100,100,100,original.modelType)}
+                coroutineScope {
+                    val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
+                    val holder=async {gate.withExclusiveEvaluation {entered.complete(Unit);release.await()}};entered.await()
+                    val queued=async(start=CoroutineStart.UNDISPATCHED) {
+                        runCatching {when(operation) {
+                            "save" ->repository.saveConfiguration(original.copy(enabled=false))
+                            "delete" ->repository.deleteConfiguration(100,100,100,original.modelType)
+                            "draft" ->repository.saveBotrytisDraft(owner,100,100,kotlinx.datetime.LocalDate(2026,12,21))
+                            else ->error("fixture operation")
+                        }}
+                    }
+                    try {
+                        // Logout must not be blocked by an edit waiting for the evaluation gate.
+                        withTimeout(10_000) {sessions.clearSession();sessions.createSession(owner)}
+                    } finally {release.complete(Unit)}
+                    holder.await()
+                    assertIs<IllegalStateException>(queued.await().exceptionOrNull(),"Queued $operation renewed session authority")
+                }
+                assertEquals(original,repository.getConfiguration(100,100,100,original.modelType))
+                assertEquals(before,tx.read {RiskInputGapStore.observe(it,owner,100,100,100,original.modelType)})
+                database.useReaderConnection {c ->
+                    c.usePrepared("SELECT count(*) FROM disease_risk_monitoring_configuration") {check(it.step());assertEquals(1L,it.getLong(0))}
+                    c.usePrepared("SELECT count(*) FROM disease_risk_evaluation") {check(it.step());assertEquals(1L,it.getLong(0))}
+                    c.usePrepared("SELECT count(*) FROM risk_alert_receipt") {check(it.step());assertEquals(1L,it.getLong(0))}
+                }
+                // A genuinely new invocation from the later session remains usable.
+                when(operation) {
+                    "save" -> {repository.saveConfiguration(original.copy(enabled=false));assertFalse(repository.getConfiguration(100,100,100,original.modelType)!!.enabled)}
+                    "delete" -> {repository.deleteConfiguration(100,100,100,original.modelType);assertNull(repository.getConfiguration(100,100,100,original.modelType))}
+                    "draft" ->assertEquals(MonitoringDraftSaveOutcome.SAVED,repository.saveBotrytisDraft(owner,100,100,kotlinx.datetime.LocalDate(2026,12,21)))
+                }
+            } finally {database.close();check(root.deleteRecursively())}
+        }
+    }
+    @Test fun queuedMonitoringSaveCannotAdoptReloginOnGeneratedRoom():Unit=runBlocking {checkQueuedMonitoringAuthority(androidx.sqlite.driver.bundled.BundledSQLiteDriver(),"save")}
+    @Test fun queuedMonitoringDeleteCannotAdoptReloginOnGeneratedRoom():Unit=runBlocking {checkQueuedMonitoringAuthority(androidx.sqlite.driver.bundled.BundledSQLiteDriver(),"delete")}
+    @Test fun queuedMonitoringDraftCannotAdoptReloginOnGeneratedRoom():Unit=runBlocking {checkQueuedMonitoringAuthority(androidx.sqlite.driver.bundled.BundledSQLiteDriver(),"draft")}
+    private suspend fun keyedQueuedMonitoring(operation:String) {
+        io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->io.github.pasichdev.sealite.SealiteDriver(key).use {checkQueuedMonitoringAuthority(it,operation)}}
+    }
+    @Test fun keyedQueuedMonitoringSaveCannotAdoptReloginOnGeneratedRoom():Unit=runBlocking {keyedQueuedMonitoring("save")}
+    @Test fun keyedQueuedMonitoringDeleteCannotAdoptReloginOnGeneratedRoom():Unit=runBlocking {keyedQueuedMonitoring("delete")}
+    @Test fun keyedQueuedMonitoringDraftCannotAdoptReloginOnGeneratedRoom():Unit=runBlocking {keyedQueuedMonitoring("draft")}
 }

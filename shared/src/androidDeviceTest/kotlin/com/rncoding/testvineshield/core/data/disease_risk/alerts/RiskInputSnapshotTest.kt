@@ -403,4 +403,17 @@ class RiskInputSnapshotTest {
  @Test fun blockEditResetsOnlyAffectedBlockState()=runTest { runCheck { blockEditResetsOnlyAffectedBlockState() } }
  @Test fun blockEditDoesNotDecodeSiblingHistory()=runTest { runCheck { blockEditDoesNotDecodeSiblingHistory() } }
  @Test fun blockEditNoConnectionEscapes()=runTest { runCheck { blockEditNoConnectionEscapes() } }
+ @Test fun monitoringQueueSaveCannotRenewSameAccount()=runTest { runCheck { monitoringQueueSaveCannotRenewSameAccount() } }
+ @Test fun monitoringQueueDeleteCannotRenewSameAccount()=runTest { runCheck { monitoringQueueDeleteCannotRenewSameAccount() } }
+ @Test fun monitoringQueueDraftCannotRenewSameAccount()=runTest { runCheck { monitoringQueueDraftCannotRenewSameAccount() } }
+ @Test fun monitoringQueueSaveCannotAdoptDifferentAccount()=runTest { runCheck { monitoringQueueSaveCannotAdoptDifferentAccount() } }
+ @Test fun monitoringQueueDeleteCannotAdoptDifferentAccount()=runTest { runCheck { monitoringQueueDeleteCannotAdoptDifferentAccount() } }
+ @Test fun monitoringQueueDraftCannotAdoptDifferentAccount()=runTest { runCheck { monitoringQueueDraftCannotAdoptDifferentAccount() } }
+ @Test fun monitoringQueueSaveRevalidatesInheritedPermit()=runTest { runCheck { monitoringQueueSaveRevalidatesInheritedPermit() } }
+ @Test fun monitoringQueueDeleteRevalidatesInheritedPermit()=runTest { runCheck { monitoringQueueDeleteRevalidatesInheritedPermit() } }
+ @Test fun monitoringQueueDraftRevalidatesInheritedPermit()=runTest { runCheck { monitoringQueueDraftRevalidatesInheritedPermit() } }
+ @Test fun monitoringQueueSaveRetainsValidAuthority()=runTest { runCheck { monitoringQueueSaveRetainsValidAuthority() } }
+ @Test fun monitoringQueueDeleteRetainsValidAuthority()=runTest { runCheck { monitoringQueueDeleteRetainsValidAuthority() } }
+ @Test fun monitoringQueueDraftRetainsValidAuthority()=runTest { runCheck { monitoringQueueDraftRetainsValidAuthority() } }
+ @Test fun monitoringQueueCancellationWritesNothing()=runTest { runCheck { monitoringQueueCancellationWritesNothing() } }
 }

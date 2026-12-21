@@ -8,8 +8,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.datetime.LocalDate
 
-/** Original session guard precedes one immediate writer. All SQL stays on its confined connection. */
-internal class RiskMonitoringConfigurationWriter(private val transactions:RiskSnapshotTransactions,private val sessions:SessionManager,private val clock:AppClock) {
+/** Capture the original permit BEFORE queueing: evaluation gate -> session guard -> one writer.
+ * No session guard or Room lease is held while waiting for the evaluation coordinator. */
+internal class RiskMonitoringConfigurationWriter(private val transactions:RiskSnapshotTransactions,private val sessions:SessionManager,private val clock:AppClock,private val coordinator:DiseaseRiskEvaluationCoordinator) {
  private suspend fun <T> guarded(vineyard:Long,expectedOwner:Long?=null,operation:suspend(RiskAlertJournalSql,Long)->T):T {
   require(vineyard>0);if(expectedOwner!=null)require(expectedOwner>0)
   val inherited=currentCoroutineContext()[RiskEvaluationSessionContext]
@@ -19,9 +20,11 @@ internal class RiskMonitoringConfigurationWriter(private val transactions:RiskSn
    when(val issued=sessions.issueOperationPermit(session.userId)) {is Result.Error ->error("An active session is required.");is Result.Success ->issued.data}
   }
   if(expectedOwner!=null)check(permit.userId==expectedOwner) {"Configuration owner differs from the active session."}
-  return when(val result=sessions.withOperationPermit(permit) {
+  return coordinator.withExclusiveEvaluation {
+   when(val result=sessions.withOperationPermit(permit) {
    transactions.write {sql ->currentCoroutineContext().ensureActive();operation(sql,permit.userId).also {currentCoroutineContext().ensureActive()}}
-  }) {is Result.Error ->error("Configuration session authority changed.");is Result.Success ->result.data}
+   }) {is Result.Error ->error("Configuration session authority changed.");is Result.Success ->result.data}
+  }
  }
  private suspend fun read(sql:RiskAlertJournalSql,scope:RiskSourceMutationScope):Pair<String,Boolean>? = sql.statement("SELECT monitoring_start_date,enabled,length(CAST(monitoring_start_date AS BLOB)),CAST(monitoring_start_date AS BLOB) FROM disease_risk_monitoring_configuration WHERE vineyard_id=?1 AND block_id=?2 AND disease_id=?3 AND model_type=?4") {s ->
   s.bindJournal(arrayOf<Any?>(scope.vineyardId,scope.blockId,scope.diseaseId,scope.modelType.name))

@@ -12,15 +12,14 @@ import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskMonitorin
 
 class DiseaseRiskMonitoringConfigurationRepositoryImpl internal constructor(
     private val dao: DiseaseRiskMonitoringConfigurationDao,
-    private val coordinator: DiseaseRiskEvaluationCoordinator,
     private val writer:com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskMonitoringConfigurationWriter
 ) : DiseaseRiskMonitoringConfigurationRepository {
     constructor(dao:DiseaseRiskMonitoringConfigurationDao,coordinator:DiseaseRiskEvaluationCoordinator,database:androidx.room.RoomDatabase,
         sessions:com.rncoding.testvineshield.core.domain.security.SessionManager,clock:com.rncoding.testvineshield.core.domain.time.AppClock):
-        this(dao,coordinator,com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskMonitoringConfigurationWriter(
-            com.rncoding.testvineshield.core.data.disease_risk.alerts.RoomRiskSnapshotTransactions(database),sessions,clock))
+        this(dao,com.rncoding.testvineshield.core.data.disease_risk.alerts.RiskMonitoringConfigurationWriter(
+            com.rncoding.testvineshield.core.data.disease_risk.alerts.RoomRiskSnapshotTransactions(database),sessions,clock,coordinator))
     override suspend fun saveBotrytisDraft(ownerId:Long,vineyardId:Long,blockId:Long,startDate:LocalDate):MonitoringDraftSaveOutcome =
-        coordinator.withExclusiveEvaluation {writer.saveBotrytisDraft(ownerId,vineyardId,blockId,startDate)}
+        writer.saveBotrytisDraft(ownerId,vineyardId,blockId,startDate)
 
     override fun observeConfigurationsForVineyard(vineyardId: Long): Flow<List<DiseaseRiskMonitoringConfiguration>> =
         dao.observeConfigurationsForVineyard(vineyardId).map { rows -> rows.map(DiseaseRiskMonitoringConfigurationMapper::toDomain) }
@@ -46,10 +45,10 @@ class DiseaseRiskMonitoringConfigurationRepositoryImpl internal constructor(
     }
 
     override suspend fun saveConfiguration(configuration:DiseaseRiskMonitoringConfiguration) {
-        coordinator.withExclusiveEvaluation {writer.save(configuration)}
+        writer.save(configuration)
     }
     override suspend fun deleteConfiguration(vineyardId:Long,blockId:Long,diseaseId:Long,modelType:DiseaseRiskModelType) {
-        coordinator.withExclusiveEvaluation {writer.delete(vineyardId,blockId,diseaseId,modelType)}
+        writer.delete(vineyardId,blockId,diseaseId,modelType)
     }
 
     override suspend fun getEnabledConfigurationsForVineyard(

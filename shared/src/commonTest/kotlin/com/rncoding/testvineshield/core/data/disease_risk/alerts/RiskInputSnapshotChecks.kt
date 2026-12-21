@@ -728,7 +728,7 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
         assertEquals(1,calls);assertEquals(RiskSourceMutationOutcome(2,1,1),result);assertTrue(gapSeries().coverageUncertain);assertEquals(1L,count())
     }
 
-    private fun monitoringWriter(sessions:SessionManager=sessionManager())=RiskMonitoringConfigurationWriter(tx,sessions,automationClock)
+    private fun monitoringWriter(sessions:SessionManager=sessionManager(),gate:DiseaseRiskEvaluationCoordinator=DiseaseRiskEvaluationCoordinator())=RiskMonitoringConfigurationWriter(tx,sessions,automationClock,gate)
     private fun monitoringConfig(enabled:Boolean=true,date:kotlinx.datetime.LocalDate=kotlinx.datetime.LocalDate(1970,1,1))=DiseaseRiskMonitoringConfiguration(2,3,4,type,date,enabled)
     private fun savedConfiguration()=driver.open(path).use {c ->c.prepare("SELECT monitoring_start_date,enabled FROM disease_risk_monitoring_configuration WHERE vineyard_id=2 AND block_id=3 AND disease_id=4 AND model_type='DOWNY_MILDEW_SECONDARY'").use {s ->if(!s.step())null else Pair(s.getText(0),s.getLong(1))}}
     suspend fun monitoringSaveDisablesAndInvalidatesAtomically() {val service=activeGapSeries();val pending=capture(service);monitoringWriter().save(monitoringConfig(false));assertEquals(Pair("1970-01-01",0L),savedConfiguration());assertEquals(1L,attemptCount("INVALIDATED"));assertFalse(service.commit(pending,evaluation()));assertTrue(gapSeries().coverageUncertain);assertEquals(com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertInvalidationReason.CONFIGURATION_CHANGED,gapSeries().inputGap);assertEquals(1L,count())}
@@ -1037,5 +1037,75 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     suspend fun blockEditResetsOnlyAffectedBlockState() {activeGapSeries();mutate("INSERT INTO disease_risk_model_state VALUES(2,3,4,'DOWNY_MILDEW_SECONDARY','v','x','{}',99),(2,30,4,'DOWNY_MILDEW_SECONDARY','v','x','{}',99)");blockWriter().update(flowering());assertEquals(1L,tableCount("disease_risk_model_state"))}
     suspend fun blockEditDoesNotDecodeSiblingHistory() {activeGapSeries();mutate("INSERT INTO block(block_id,vineyard_id) VALUES(30,2)");mutate("INSERT INTO risk_alert_stream(stream_key,owner_id,vineyard_id,block_id,disease_id,revision,assessment_key,payload) VALUES('sibling',1,2,30,4,1,'sibling-assessment','malformed')");assertEquals(1,blockWriter().update(flowering()));assertTrue(gapSeries().coverageUncertain)}
     suspend fun blockEditNoConnectionEscapes() {assertEquals(1,blockWriter().update(flowering()));assertNull(active);assertEquals(0,readerLeases)}
+
+    private fun monitoringRepository(sessions:SessionManager,gate:DiseaseRiskEvaluationCoordinator):com.rncoding.testvineshield.core.data.disease_risk.DiseaseRiskMonitoringConfigurationRepositoryImpl {
+        // Mutation calls must stay in the guarded SQL writer, never fall back to a separate DAO write.
+        val dao=object:com.rncoding.testvineshield.core.data.local.database.daos.DiseaseRiskMonitoringConfigurationDao {
+            override suspend fun ownsBlock(ownerId:Long,vineyardId:Long,blockId:Long):Boolean=error("unused DAO")
+            override suspend fun catalogueDiseaseId(code:String):Long?=error("unused DAO")
+            override fun observeConfigurationsForVineyard(vineyardId:Long):kotlinx.coroutines.flow.Flow<List<com.rncoding.testvineshield.core.data.local.database.entities.DiseaseRiskMonitoringConfigurationEntity>> = error("unused DAO")
+            override suspend fun getConfiguration(vineyardId:Long,blockId:Long,diseaseId:Long,modelType:String):com.rncoding.testvineshield.core.data.local.database.entities.DiseaseRiskMonitoringConfigurationEntity?=error("unused DAO")
+            override suspend fun upsertConfiguration(configuration:com.rncoding.testvineshield.core.data.local.database.entities.DiseaseRiskMonitoringConfigurationEntity):Unit=error("unused DAO")
+            override suspend fun deleteConfiguration(vineyardId:Long,blockId:Long,diseaseId:Long,modelType:String):Int=error("unused DAO")
+            override suspend fun deleteAssociatedModelState(vineyardId:Long,blockId:Long,diseaseId:Long,modelType:String):Unit=error("unused DAO")
+            override suspend fun getEnabledConfigurationsForVineyard(vineyardId:Long):List<com.rncoding.testvineshield.core.data.local.database.entities.DiseaseRiskMonitoringConfigurationEntity> = error("unused DAO")
+        }
+        return com.rncoding.testvineshield.core.data.disease_risk.DiseaseRiskMonitoringConfigurationRepositoryImpl(dao,monitoringWriter(sessions,gate))
+    }
+    private suspend fun monitoringQueueCheck(operation:String,revoke:Boolean=true,owner:Long=1,inherited:Boolean=false,cancel:Boolean=false):Unit=coroutineScope {
+        activeGapSeries();addBotrytis()
+        val sessions=sessionManager();val service=bound(sessions);capture(service)
+        val gate=DiseaseRiskEvaluationCoordinator();val repository=monitoringRepository(sessions,gate)
+        val original=tx.read {RiskInputGapStore.observe(it,1,2,3,4,type)}
+        val held=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
+        val holder=async {gate.withExclusiveEvaluation {held.complete(Unit);release.await()}};held.await()
+        val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data
+        val edit=async(start=CoroutineStart.UNDISPATCHED) {
+            runCatching {
+                suspend fun invoke() {when(operation) {
+                    "save" ->repository.saveConfiguration(monitoringConfig(false))
+                    "delete" ->repository.deleteConfiguration(2,3,4,type)
+                    "draft" ->repository.saveBotrytisDraft(1,2,3,kotlinx.datetime.LocalDate(1970,1,2))
+                    else ->error("fixture operation")
+                }}
+                if(inherited)withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)){invoke()} else invoke()
+            }
+        }
+        // A queued operation must not hold either the session guard or a Room lease.
+        assertNull(active);assertEquals(0,readerLeases)
+        if(revoke) {sessions.clearSession();sessions.createSession(owner)}
+        if(cancel)edit.cancel(CancellationException("cancel queued monitoring edit"))
+        release.complete(Unit);holder.await()
+        val outcome=try {edit.await()} catch(e:CancellationException) {kotlin.Result.failure(e)}
+        if(revoke || cancel) {
+            assertTrue(outcome.isFailure,"Queued $operation renewed its original authority")
+            if(cancel)assertIs<CancellationException>(outcome.exceptionOrNull())
+            assertEquals(Pair("1970-01-01",1L),savedConfiguration())
+            assertEquals(original,tx.read {RiskInputGapStore.observe(it,1,2,3,4,type)})
+            assertEquals(1L,attemptCount("CAPTURED"))
+            assertEquals(1L,tableCount("disease_risk_monitoring_configuration"))
+        } else {
+            outcome.getOrThrow()
+            when(operation) {
+                "save" -> {assertEquals(Pair("1970-01-01",0L),savedConfiguration());assertEquals(1L,attemptCount("INVALIDATED"));assertTrue(gapSeries().coverageUncertain)}
+                "delete" -> {assertNull(savedConfiguration());assertEquals(1L,attemptCount("INVALIDATED"));assertTrue(gapSeries().coverageUncertain)}
+                "draft" -> {assertEquals(2L,tableCount("disease_risk_monitoring_configuration"));assertEquals(original,tx.read {RiskInputGapStore.observe(it,1,2,3,4,type)})}
+            }
+        }
+        assertNull(active);assertEquals(0,readerLeases)
+    }
+    suspend fun monitoringQueueSaveCannotRenewSameAccount()=monitoringQueueCheck("save")
+    suspend fun monitoringQueueDeleteCannotRenewSameAccount()=monitoringQueueCheck("delete")
+    suspend fun monitoringQueueDraftCannotRenewSameAccount()=monitoringQueueCheck("draft")
+    suspend fun monitoringQueueSaveCannotAdoptDifferentAccount()=monitoringQueueCheck("save",owner=9)
+    suspend fun monitoringQueueDeleteCannotAdoptDifferentAccount()=monitoringQueueCheck("delete",owner=9)
+    suspend fun monitoringQueueDraftCannotAdoptDifferentAccount()=monitoringQueueCheck("draft",owner=9)
+    suspend fun monitoringQueueSaveRevalidatesInheritedPermit()=monitoringQueueCheck("save",inherited=true)
+    suspend fun monitoringQueueDeleteRevalidatesInheritedPermit()=monitoringQueueCheck("delete",inherited=true)
+    suspend fun monitoringQueueDraftRevalidatesInheritedPermit()=monitoringQueueCheck("draft",inherited=true)
+    suspend fun monitoringQueueSaveRetainsValidAuthority()=monitoringQueueCheck("save",revoke=false)
+    suspend fun monitoringQueueDeleteRetainsValidAuthority()=monitoringQueueCheck("delete",revoke=false)
+    suspend fun monitoringQueueDraftRetainsValidAuthority()=monitoringQueueCheck("draft",revoke=false)
+    suspend fun monitoringQueueCancellationWritesNothing()=monitoringQueueCheck("save",revoke=false,cancel=true)
 
 }
