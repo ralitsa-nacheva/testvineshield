@@ -387,4 +387,44 @@ class RoomRiskInputSnapshotIntegrationTest {
         io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->io.github.pasichdev.sealite.SealiteDriver(key).use {checkContextImpactSelection(it)}}
     }
 
+
+    // Disposable qualification only: production builder still installs the reviewed schema19 trigger.
+    private suspend fun checkPreservingContextTrigger(driver:androidx.sqlite.SQLiteDriver) {
+        withContext(Dispatchers.IO) {
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val root=File(context.cacheDir,"room-context-trigger-${UUID.randomUUID()}");check(root.mkdirs())
+            val database=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,File(root,"context.db").absolutePath),driver)
+            try {
+                val owner=database.userDao().insertUser(UserEntity(email="context-trigger@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
+                seedProtectedRestoreGraph(database,owner)
+                val type=DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS
+                val evaluation=assertNotNull(database.diseaseRiskDao().getLatestEvaluation(100,100,100,type.name))
+                database.diseaseRiskDao().upsertEvaluation(evaluation.copy(evaluationId=888))
+                val tx=RoomRiskSnapshotTransactions(database)
+                tx.write {it.execute("UPDATE risk_alert_receipt SET evaluation_id=?1",evaluation.evaluationId)}
+                val before=database.useReaderConnection {c ->c.usePrepared("SELECT revision,payload FROM risk_alert_stream") {check(it.step());Pair(it.getLong(0),it.getText(1))}}
+                val oldGeneration=database.weatherCacheDao().generation(100)
+                tx.write {sql ->
+                    for(statement in RiskContextCleanupTrigger.replacementStatements)sql.execute(statement)
+                    sql.execute("UPDATE vineyard SET latitude=42,longitude=23,time_zone='UTC' WHERE vineyard_id=100")
+                }
+                assertNotEquals(oldGeneration,database.weatherCacheDao().generation(100))
+                database.useReaderConnection {c ->
+                    c.usePrepared("SELECT evaluation_id FROM disease_risk_evaluation") {check(it.step());assertEquals(evaluation.evaluationId,it.getLong(0));assertFalse(it.step())}
+                    c.usePrepared("SELECT evaluation_id FROM risk_alert_receipt") {check(it.step());assertEquals(evaluation.evaluationId,it.getLong(0));assertFalse(it.step())}
+                    c.usePrepared("SELECT revision,payload FROM risk_alert_stream") {check(it.step());assertEquals(before,Pair(it.getLong(0),it.getText(1)));assertFalse(it.step())}
+                    c.usePrepared("SELECT count(*) FROM disease_risk_model_state") {check(it.step());assertEquals(0L,it.getLong(0))}
+                }
+                val generation=database.weatherCacheDao().generation(100)
+                assertFailsWith<IllegalStateException> {tx.write {sql ->sql.execute("UPDATE vineyard SET latitude=43 WHERE vineyard_id=100");error("controlled failure after context trigger")}}
+                assertEquals(generation,database.weatherCacheDao().generation(100))
+                database.useReaderConnection {c ->c.usePrepared("SELECT latitude FROM vineyard WHERE vineyard_id=100") {check(it.step());assertEquals(42.0,it.getDouble(0))}}
+            } finally {database.close();check(root.deleteRecursively())}
+        }
+    }
+    @Test fun preservingContextCleanupRunsOnGeneratedRoomWriter():Unit=runBlocking {checkPreservingContextTrigger(androidx.sqlite.driver.bundled.BundledSQLiteDriver())}
+    @Test fun keyedPreservingContextCleanupRunsOnGeneratedRoomWriter():Unit=runBlocking {
+        io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->io.github.pasichdev.sealite.SealiteDriver(key).use {checkPreservingContextTrigger(it)}}
+    }
+
 }
