@@ -44,7 +44,8 @@ class DiseaseRepositoryImpl internal constructor(
     private val diseaseAlertMapper: DiseaseAlertMapper,
     private val workspaceCatalogue: com.rncoding.testvineshield.core.domain.repository.WorkspaceCatalogueRepository,
     private val occurrenceEdits: OccurrenceContextWrites,
-    private val occurrenceCreates: OccurrenceCreationWrites
+    private val occurrenceCreates: OccurrenceCreationWrites,
+    private val symptomWrites: SymptomContextWrites
 ) : DiseaseRepository {
     constructor(
         diseaseDao: DiseaseDao, diseaseOccurrenceDao: DiseaseOccurrenceDao, symptomDao: SymptomDao,
@@ -68,7 +69,7 @@ class DiseaseRepositoryImpl internal constructor(
             }
         },RiskOccurrenceCreationWriter(RoomRiskSnapshotTransactions(database),sessions,clock,evaluationCoordinator) { _, owner, occurrence ->
             diseaseOccurrenceDao.insertOwnedBlockOccurrence(owner,diseaseOccurrenceMapper.toEntity(occurrence))
-        })
+        },RiskSymptomContextWriter(RoomRiskSnapshotTransactions(database),sessions,clock,evaluationCoordinator))
 
     private suspend fun editOccurrence(edit: OccurrenceContextEdit): Result<Boolean,AppError> = try {
         Result.Success(occurrenceEdits.update(edit)==1)
@@ -139,12 +140,20 @@ class DiseaseRepositoryImpl internal constructor(
     ): Result<Boolean,AppError> = editOccurrence(OccurrenceContextEdit.Details(
         OccurrenceEditScope(ownerId,vineyardId,blockId,occurrenceId,expectedUpdatedAt,updatedAt),observedOn,severity,notes))
 
+    private suspend fun writeSymptom(scope:SymptomEditScope,mutation:suspend()->Boolean):Result<Boolean,AppError> = try {
+        Result.Success(symptomWrites.write(scope,mutation))
+    } catch (error:CancellationException) {throw error}
+    catch (error:OccurrenceContextAuthorityUnavailable) {Result.Error(AuthError.NoActiveSession)}
+    catch (error:Exception) {Result.Error(UnexpectedError(error))}
+
     override suspend fun recordOwnedReferenceSymptom(
         ownerId: Long, vineyardId: Long, blockId: Long, occurrenceId: Long,
         expectedUpdatedAt: Long, observedOn: LocalDate, notes: String, symptom: ReferenceSymptom
-    ): Boolean = diseaseOccurrenceDao.recordOwnedReferenceSymptom(
+    ): Result<Boolean,AppError> = writeSymptom(SymptomEditScope(ownerId,vineyardId,blockId,occurrenceId,expectedUpdatedAt)) {
+        diseaseOccurrenceDao.recordOwnedReferenceSymptom(
         ownerId, vineyardId, blockId, occurrenceId, expectedUpdatedAt, observedOn, notes, symptom
-    )
+        )
+    }
 
     override fun observeCompletedActivitiesForLink(
         ownerId: Long, vineyardId: Long, blockId: Long
@@ -171,17 +180,21 @@ class DiseaseRepositoryImpl internal constructor(
         ownerId: Long, vineyardId: Long, blockId: Long, occurrenceId: Long,
         expectedUpdatedAt: Long, symptomId: Long, previousDate: LocalDate, previousNotes: String,
         observedOn: LocalDate, notes: String
-    ): Boolean = diseaseOccurrenceDao.updateOwnedReferenceSymptom(
+    ): Result<Boolean,AppError> = writeSymptom(SymptomEditScope(ownerId,vineyardId,blockId,occurrenceId,expectedUpdatedAt)) {
+        diseaseOccurrenceDao.updateOwnedReferenceSymptom(
         ownerId, vineyardId, blockId, occurrenceId, expectedUpdatedAt, symptomId, previousDate, previousNotes,
         observedOn, notes
-    ) == 1
+        ) == 1
+    }
 
     override suspend fun removeOwnedReferenceSymptom(
         ownerId: Long, vineyardId: Long, blockId: Long, occurrenceId: Long,
         expectedUpdatedAt: Long, symptomId: Long, previousDate: LocalDate, previousNotes: String
-    ): Boolean = diseaseOccurrenceDao.removeOwnedReferenceSymptom(
+    ): Result<Boolean,AppError> = writeSymptom(SymptomEditScope(ownerId,vineyardId,blockId,occurrenceId,expectedUpdatedAt)) {
+        diseaseOccurrenceDao.removeOwnedReferenceSymptom(
         ownerId, vineyardId, blockId, occurrenceId, expectedUpdatedAt, symptomId, previousDate, previousNotes
-    ) == 1
+        ) == 1
+    }
 
     override fun observePredefinedDiseases(): Flow<List<DiseaseDomainModel>> =
         diseaseDao.observePredefinedDiseases().map { rows -> rows.map(diseaseMapper::toDomain) }

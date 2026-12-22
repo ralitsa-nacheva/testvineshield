@@ -1111,7 +1111,7 @@ val commonModule =
         }
         single<com.rncoding.testvineshield.core.domain.repository.CatalogueSymptomRepository> {
             com.rncoding.testvineshield.core.data.repository.CatalogueSymptomRepositoryImpl(
-                get(),get<AuthenticatedUserProvider>())
+                get(),get<AuthenticatedUserProvider>(),get(),get(),get())
         }
         factory { com.rncoding.testvineshield.core.domain.usecases.disease.RecordCatalogueSymptomUseCase(get(),get(),get(),get()) }
         factory {

@@ -1,7 +1,9 @@
 package com.rncoding.testvineshield.core.data.repository
 
-import androidx.room.immediateTransaction
-import androidx.room.useWriterConnection
+import com.rncoding.testvineshield.core.data.disease_risk.alerts.*
+import com.rncoding.testvineshield.core.domain.security.SessionManager
+import com.rncoding.testvineshield.core.domain.time.AppClock
+import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskEvaluationCoordinator
 import com.rncoding.testvineshield.core.data.local.database.VineshieldDatabase
 import com.rncoding.testvineshield.core.data.local.database.entities.OccurrenceSymptomCrossRef
 import com.rncoding.testvineshield.core.domain.auth.AuthenticatedUserSource
@@ -11,14 +13,18 @@ import com.rncoding.testvineshield.core.domain.repository.CatalogueSymptomReposi
 import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.LocalDate
 
-class CatalogueSymptomRepositoryImpl(private val db: VineshieldDatabase,private val users: AuthenticatedUserSource) : CatalogueSymptomRepository {
+class CatalogueSymptomRepositoryImpl internal constructor(private val db: VineshieldDatabase,
+    private val users: AuthenticatedUserSource,private val writes:SymptomContextWrites) : CatalogueSymptomRepository {
+    constructor(db:VineshieldDatabase,users:AuthenticatedUserSource,sessions:SessionManager,clock:AppClock,
+        coordinator:DiseaseRiskEvaluationCoordinator):this(db,users,
+        RiskSymptomContextWriter(RoomRiskSnapshotTransactions(db),sessions,clock,coordinator))
     private class Rejected(val error: AppError) : IllegalStateException()
     private fun changed(): Nothing = throw Rejected(DiseaseError.InvalidInput("The symptom or occurrence changed. Reopen it; this symptom may already be recorded on that date.",reason = DiseaseValidationReason.SymptomChanged))
     private suspend fun write(ownerId: Long,vineyardId: Long,blockId: Long,parent: BlockDiseaseObservation,
         original: RecordedCatalogueSymptom?,symptomId: Long,date: LocalDate?,notes: String): Result<Unit,AppError> = try {
         val user = users.currentUserOrNull()
         if (user == null || user.userId != ownerId) throw Rejected(AuthError.NoActiveSession)
-        db.useWriterConnection { connection -> connection.immediateTransaction {
+        val written=writes.write(SymptomEditScope(ownerId,vineyardId,blockId,parent.id,parent.updatedAt)) {
             if (users.currentUserOrNull() !== user) throw Rejected(AuthError.NoActiveSession)
             val dao = db.diseaseOccurrenceDao()
             val current = dao.ownedCustomOccurrence(ownerId,vineyardId,blockId,parent.id) ?: changed()
@@ -41,9 +47,12 @@ class CatalogueSymptomRepositoryImpl(private val db: VineshieldDatabase,private 
                 else if (dao.updateRecordedSymptom(parent.id,symptomId,original.observedOn,original.notes,date,notes) != 1) changed()
             }
             if (users.currentUserOrNull() !== user) throw Rejected(AuthError.NoActiveSession)
-        } }
+            true
+        }
+        if(!written)changed()
         Result.Success(Unit)
     } catch (cancelled: CancellationException) { throw cancelled }
+    catch (error: OccurrenceContextAuthorityUnavailable) { Result.Error(AuthError.NoActiveSession) }
     catch (error: Rejected) { Result.Error(error.error) }
     catch (error: Exception) { Result.Error(UnexpectedError(error)) }
     override suspend fun save(ownerId: Long,vineyardId: Long,blockId: Long,parent: BlockDiseaseObservation,

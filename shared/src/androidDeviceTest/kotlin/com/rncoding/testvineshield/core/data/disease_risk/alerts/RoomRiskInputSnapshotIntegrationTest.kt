@@ -1,6 +1,8 @@
 package com.rncoding.testvineshield.core.data.disease_risk.alerts
 
 import androidx.room.*
+import com.rncoding.testvineshield.core.domain.disease_risk.alerts.assess
+import com.rncoding.testvineshield.core.domain.disease_risk.alerts.evidence
 import androidx.test.platform.app.InstrumentationRegistry
 import com.rncoding.testvineshield.core.data.backup.BackupTablePolicy
 import com.rncoding.testvineshield.core.data.backup.seedProtectedRestoreGraph
@@ -727,4 +729,101 @@ class RoomRiskInputSnapshotIntegrationTest {
     }
     @Test fun keyedActiveOccurrenceCreationInvalidatesOnGeneratedRoomWriter():Unit=runBlocking {keyedOccurrenceCreation(true)}
     @Test fun keyedInactiveOccurrenceCreationPreservesClaimsOnGeneratedRoomWriter():Unit=runBlocking {keyedOccurrenceCreation(false)}
+
+    private suspend fun checkBoundSymptomWrites(driver:androidx.sqlite.SQLiteDriver,custom:Boolean,inactive:Boolean=false) {
+        withContext(Dispatchers.IO) {
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val root=File(context.cacheDir,"room-symptom-write-${UUID.randomUUID()}");check(root.mkdirs())
+            val database=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,File(root,"symptom.db").absolutePath),driver)
+            try {
+                val owner=database.userDao().insertUser(UserEntity(email="symptom@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
+                seedProtectedRestoreGraph(database,owner)
+                val sessions=com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(owner)
+                val gate=DiseaseRiskEvaluationCoordinator()
+                val clock=com.rncoding.testvineshield.core.data.time.SystemAppClock()
+                val users=object:com.rncoding.testvineshield.core.domain.auth.AuthenticatedUserSource {
+                    private val user=com.rncoding.testvineshield.core.domain.datamodels.UserDomainModel(owner,"symptom@example.invalid")
+                    override fun currentUserOrNull()=user
+                    override fun observeUser()=kotlinx.coroutines.flow.flowOf(user)
+                }
+                val catalogue=com.rncoding.testvineshield.core.data.repository.WorkspaceCatalogueRepositoryImpl(database,users,
+                    com.rncoding.testvineshield.core.data.local.mappers.DiseaseMapper(),com.rncoding.testvineshield.core.data.local.mappers.SymptomMapper())
+                val repository=com.rncoding.testvineshield.core.data.repository.DiseaseRepositoryImpl(
+                    database.diseaseDao(),database.diseaseOccurrenceDao(),database.symptomDao(),database.diseaseAlertDao(),
+                    com.rncoding.testvineshield.core.data.local.mappers.DiseaseMapper(),com.rncoding.testvineshield.core.data.local.mappers.DiseaseOccurrenceMapper(),
+                    com.rncoding.testvineshield.core.data.local.mappers.SymptomMapper(),com.rncoding.testvineshield.core.data.local.mappers.DiseaseAlertMapper(),
+                    catalogue,database,sessions,clock,gate)
+                val customRepository=com.rncoding.testvineshield.core.data.repository.CatalogueSymptomRepositoryImpl(database,users,sessions,clock,gate)
+                val dao=database.diseaseOccurrenceDao();val existing=assertNotNull(dao.getDiseaseOccurrenceById(100))
+                assertNull(existing.blockId,"The generic backup fixture starts unassigned")
+                val status=if(inactive)com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.MONITORING else com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.ACTIVE
+                val disease=if(custom)101L else 100L
+                dao.upsertOccurrence(existing.copy(diseaseId=disease,blockId=100,status=status,curedAt=null,observedAt=LocalDate(2026,12,1)))
+                val parent=assertNotNull(dao.getDiseaseOccurrenceById(100));assertEquals(100L,parent.blockId)
+                val tx=RoomRiskSnapshotTransactions(database);val type=DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS
+                val kind=com.rncoding.testvineshield.core.domain.datamodels.ReferenceSymptom.POWDERY_LEAF_PATCH
+                tx.write {sql ->
+                    sql.execute("DELETE FROM occurrence_symptom_cross_ref WHERE occurrence_id=100")
+                    sql.execute("UPDATE risk_alert_receipt SET evaluation_id=100")
+                    if(custom) {
+                        // Use the fixture's real private disease; built-in scope is immutable.
+                        sql.execute("INSERT OR IGNORE INTO disease_symptom_cross_ref(disease_id,symptom_id) VALUES(101,100)")
+                        for(table in listOf("disease_risk_monitoring_configuration","disease_risk_model_state")) {
+                            val columns=com.rncoding.testvineshield.core.data.backup.BackupTablePolicy.tables.single {it.name==table}.columns
+                            val values=columns.joinToString(",") {if(it=="disease_id")"101" else it}
+                            sql.execute("INSERT INTO $table (${columns.joinToString(",")}) SELECT $values FROM $table WHERE disease_id=100")
+                        }
+                        val scope=com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertScope(owner,100,100,101,type,
+                            "UC_DAVIS_GUBLER_THOMAS_HOURLY_REVISED_V2","a".repeat(64),"original-generation")
+                        val assessment=assess(evidence(scope=scope,event=DiseaseRiskEvent.CONIDIAL_RISK_UPDATED))
+                        val state=com.rncoding.testvineshield.core.domain.disease_risk.alerts.RiskAlertLifecycle.apply(null,assessment,null).state
+                        val episode=checkNotNull(state.episode)
+                        sql.execute("INSERT INTO risk_alert_stream VALUES(?1,?2,100,100,101,1,?3,?4)",scope.canonicalKey,owner,assessment.canonicalKey,RiskAlertJournalCodec.encodeState(state))
+                        sql.execute("INSERT INTO risk_alert_receipt VALUES(?1,?2,?3,?4,0,86400000,?5,'captured-input',NULL)",scope.canonicalKey,assessment.canonicalKey,assessment.evidence.canonicalKey,assessment.evidence.inputFingerprint,RiskAlertJournalCodec.encodeAssessment(assessment))
+                        sql.execute("INSERT INTO risk_alert_episode VALUES(?1,1,1,?2,?3)",scope.canonicalKey,episode.status.name,RiskAlertJournalCodec.encodeEpisode(episode))
+                        sql.execute("INSERT INTO risk_alert_audit VALUES(2,?1,?2,123,'CREATED',?3,1)",scope.canonicalKey,owner,assessment.canonicalKey)
+                    }
+                }
+                val before=tx.read {RiskInputGapStore.observe(it,owner,100,100,disease,type).single()}
+                val date=LocalDate(2026,12,1)
+                val model=com.rncoding.testvineshield.core.domain.datamodels.BlockDiseaseObservation(100,"Disease",date,parent.severity,status,null,null,parent.updatedAt,if(custom)null else kind.diseaseCode,diseaseId=disease,isPredefined=!custom)
+                suspend fun insert():com.rncoding.testvineshield.core.domain.error.Result<*,com.rncoding.testvineshield.core.domain.error.AppError> = if(custom)
+                    customRepository.save(owner,100,100,model,100,null,date,"symptom 🍇")
+                    else repository.recordOwnedReferenceSymptom(owner,100,100,100,parent.updatedAt,date,"symptom 🍇",kind)
+                coroutineScope {
+                    val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
+                    val holder=async {gate.withExclusiveEvaluation {entered.complete(Unit);release.await()}};entered.await()
+                    val queued=async(start=CoroutineStart.UNDISPATCHED){insert()}
+                    try {withTimeout(10_000){sessions.clearSession();sessions.createSession(owner)}} finally {release.complete(Unit)}
+                    holder.await();assertEquals(com.rncoding.testvineshield.core.domain.error.AuthError.NoActiveSession,assertIs<com.rncoding.testvineshield.core.domain.error.Result.Error<*>>(queued.await()).error)
+                }
+                assertEquals(before,tx.read {RiskInputGapStore.observe(it,owner,100,100,disease,type).single()})
+                assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<*>>(insert())
+                val inserted=tx.read {RiskInputGapStore.observe(it,owner,100,100,disease,type).single()}
+                if(inactive)assertEquals(before,inserted) else assertEquals(before.revision+1,inserted.revision)
+                val symptomId=if(custom)100L else assertNotNull(dao.findReferenceSymptomId(kind.code))
+                val recorded=assertNotNull(dao.recordedSymptom(100,symptomId,date));assertEquals("symptom 🍇",recorded.notes)
+                if(custom)assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<Unit>>(customRepository.save(owner,100,100,model,symptomId,com.rncoding.testvineshield.core.domain.datamodels.RecordedCatalogueSymptom(100,symptomId,"Sign",date,recorded.notes),date,"edited"))
+                else assertEquals(com.rncoding.testvineshield.core.domain.error.Result.Success(true),repository.updateOwnedReferenceSymptom(owner,100,100,100,parent.updatedAt,symptomId,date,recorded.notes,date,"edited"))
+                val edited=assertNotNull(dao.recordedSymptom(100,symptomId,date));assertEquals("edited",edited.notes)
+                if(custom)assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<Unit>>(customRepository.remove(owner,100,100,model,com.rncoding.testvineshield.core.domain.datamodels.RecordedCatalogueSymptom(100,symptomId,"Sign",date,edited.notes)))
+                else assertEquals(com.rncoding.testvineshield.core.domain.error.Result.Success(true),repository.removeOwnedReferenceSymptom(owner,100,100,100,parent.updatedAt,symptomId,date,edited.notes))
+                assertNull(dao.recordedSymptom(100,symptomId,date))
+                database.useReaderConnection {c ->
+                    c.usePrepared("SELECT count(*) FROM disease_risk_model_state WHERE vineyard_id=100 AND block_id=100 AND disease_id=$disease") {check(it.step());assertEquals(if(inactive)1L else 0L,it.getLong(0))}
+                    c.usePrepared("SELECT evaluation_id FROM risk_alert_receipt WHERE evaluation_id IS NOT NULL") {check(it.step());assertEquals(100L,it.getLong(0))}
+                    c.usePrepared("SELECT count(*) FROM disease_risk_evaluation") {check(it.step());assertEquals(1L,it.getLong(0))}
+                }
+            } finally {database.close();check(root.deleteRecursively())}
+        }
+    }
+    @Test fun referenceSymptomWritesUseGeneratedRoomWriter():Unit=runBlocking {checkBoundSymptomWrites(androidx.sqlite.driver.bundled.BundledSQLiteDriver(),false)}
+    @Test fun catalogueSymptomWritesUseGeneratedRoomWriter():Unit=runBlocking {checkBoundSymptomWrites(androidx.sqlite.driver.bundled.BundledSQLiteDriver(),true)}
+    @Test fun inactiveSymptomWritesPreserveClaimsOnGeneratedRoomWriter():Unit=runBlocking {checkBoundSymptomWrites(androidx.sqlite.driver.bundled.BundledSQLiteDriver(),false,true)}
+    private suspend fun keyedSymptomWrites(custom:Boolean,inactive:Boolean=false) {
+        io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->io.github.pasichdev.sealite.SealiteDriver(key).use {checkBoundSymptomWrites(it,custom,inactive)}}
+    }
+    @Test fun keyedReferenceSymptomWritesUseGeneratedRoomWriter():Unit=runBlocking {keyedSymptomWrites(false)}
+    @Test fun keyedCatalogueSymptomWritesUseGeneratedRoomWriter():Unit=runBlocking {keyedSymptomWrites(true)}
+    @Test fun keyedInactiveSymptomWritesPreserveClaimsOnGeneratedRoomWriter():Unit=runBlocking {keyedSymptomWrites(false,true)}
 }

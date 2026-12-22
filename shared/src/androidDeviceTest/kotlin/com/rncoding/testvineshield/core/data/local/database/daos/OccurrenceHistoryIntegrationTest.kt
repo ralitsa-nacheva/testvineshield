@@ -38,7 +38,9 @@ class OccurrenceHistoryIntegrationTest {
         writer = CatalogueSymptomRepositoryImpl(db,object : AuthenticatedUserSource {
             override fun currentUserOrNull() = user
             override fun observeUser(): Flow<UserDomainModel?> = flowOf(user)
-        })
+        },com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(id),
+            com.rncoding.testvineshield.core.data.time.SystemAppClock(),
+            com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskEvaluationCoordinator())
         vineyard = db.vineyardDao().insertVineyard(VineyardEntity(userId=id,name="Vineyard",size=1.0,country="BG",city="",latitude=42.0,longitude=24.0,timeZone="Europe/Sofia",elevation=null,sortOrder=0,createdAt=firstDate,updatedAt=firstDate))
         block = db.blockDao().insertBlock(BlockEntity(0,vineyard,"Block",null,"","","",null,null,null,null))
         val workspace = assertNotNull(db.workspaceCatalogueDao().workspaceForOwner(id))

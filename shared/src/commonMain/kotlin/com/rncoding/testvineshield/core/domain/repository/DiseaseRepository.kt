@@ -47,7 +47,7 @@ interface DiseaseRepository {
     suspend fun recordOwnedReferenceSymptom(
         ownerId: Long, vineyardId: Long, blockId: Long, occurrenceId: Long,
         expectedUpdatedAt: Long, observedOn: LocalDate, notes: String, symptom: ReferenceSymptom
-    ): Boolean
+    ): Result<Boolean,AppError>
 
     fun observeCompletedActivitiesForLink(
         ownerId: Long, vineyardId: Long, blockId: Long
@@ -70,12 +70,12 @@ interface DiseaseRepository {
         ownerId: Long, vineyardId: Long, blockId: Long, occurrenceId: Long,
         expectedUpdatedAt: Long, symptomId: Long, previousDate: LocalDate, previousNotes: String,
         observedOn: LocalDate, notes: String
-    ): Boolean
+    ): Result<Boolean,AppError>
 
     suspend fun removeOwnedReferenceSymptom(
         ownerId: Long, vineyardId: Long, blockId: Long, occurrenceId: Long,
         expectedUpdatedAt: Long, symptomId: Long, previousDate: LocalDate, previousNotes: String
-    ): Boolean
+    ): Result<Boolean,AppError>
 
     fun observePredefinedDiseases(): Flow<List<DiseaseDomainModel>>
 

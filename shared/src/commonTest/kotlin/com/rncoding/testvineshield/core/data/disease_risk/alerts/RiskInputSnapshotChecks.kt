@@ -1255,4 +1255,56 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     suspend fun occurrenceCreateUnicodeAndNullMetadataSurvive() {val first=assertNotNull(creationWriter().create(1,creationValue().copy(notes="Лоза\u0000🍇")));val second=assertNotNull(creationWriter().create(1,creationValue().copy(notes=null)));assertTrue(second>first);assertEquals(2L,tableCount("disease_occurrence"))}
     suspend fun occurrenceCreateNoLeaseEscapes() {assertNotNull(creationWriter().create(1,creationValue()));assertNull(active);assertEquals(0,readerLeases)}
 
+
+    private var symptomCalls=0
+    private fun seedSymptomParent(status:String="active") {
+        seedEditedOccurrence(status)
+        mutate("INSERT INTO symptom(symptom_id,code,name,plant_part,phenological_stage,is_predefined) VALUES(8,'oil','Oil spot','Leaf','LEAF_DEVELOPMENT',1)")
+    }
+    private fun symptomScope()=SymptomEditScope(1,2,3,7,100)
+    private fun symptomWriter(sessions:SessionManager=sessionManager(),gate:DiseaseRiskEvaluationCoordinator=DiseaseRiskEvaluationCoordinator())=
+        RiskSymptomContextWriter(tx,sessions,automationClock,gate)
+    private suspend fun symptomChange(writer:SymptomContextWrites=symptomWriter(),scope:SymptomEditScope=symptomScope(),
+        action:suspend(RiskAlertJournalSql)->Boolean={sql ->
+            sql.execute("INSERT INTO occurrence_symptom_cross_ref(occurrence_id,symptom_id,observed_at,severity,notes) VALUES(7,8,'1970-01-01','','observed')");true
+        }):Boolean=writer.write(scope) {symptomCalls++;action(checkNotNull(active))}
+    private fun seedRecordedSymptom()=mutate("INSERT INTO occurrence_symptom_cross_ref(occurrence_id,symptom_id,observed_at,severity,notes) VALUES(7,8,'1970-01-01','','original')")
+    suspend fun symptomInsertInvalidatesClaimAndPending() {seedSymptomParent();val service=activeGapSeries();val ticket=capture(service);assertTrue(symptomChange());assertTrue(gapSeries().coverageUncertain);assertEquals(1L,attemptCount("INVALIDATED"));assertFalse(service.commit(ticket,evaluation()));assertEquals(1L,tableCount("occurrence_symptom_cross_ref"))}
+    suspend fun symptomNotesEditInvalidatesClaim() {seedSymptomParent();seedRecordedSymptom();activeGapSeries();assertTrue(symptomChange {it.execute("UPDATE occurrence_symptom_cross_ref SET notes='edited'");true});assertTrue(gapSeries().coverageUncertain)}
+    suspend fun symptomDateEditInvalidatesClaim() {seedSymptomParent();seedRecordedSymptom();activeGapSeries();assertTrue(symptomChange {it.execute("UPDATE occurrence_symptom_cross_ref SET observed_at='1970-01-02'");true});assertTrue(gapSeries().coverageUncertain)}
+    suspend fun symptomRemovalInvalidatesClaim() {seedSymptomParent();seedRecordedSymptom();activeGapSeries();assertTrue(symptomChange {it.execute("DELETE FROM occurrence_symptom_cross_ref");true});assertTrue(gapSeries().coverageUncertain)}
+    suspend fun symptomNoOpPreservesClaimAndState() {seedSymptomParent();seedRecordedSymptom();activeGapSeries();mutate("INSERT INTO disease_risk_model_state VALUES(2,3,4,'DOWNY_MILDEW_SECONDARY','v','x','{}',99)");val before=occurrenceSeries();assertTrue(symptomChange {it.execute("UPDATE occurrence_symptom_cross_ref SET notes='original'");true});assertEquals(before,occurrenceSeries());assertEquals(1L,tableCount("disease_risk_model_state"))}
+    suspend fun symptomRejectedWritePreservesClaim() {seedSymptomParent();activeGapSeries();val before=occurrenceSeries();assertFalse(symptomChange {false});assertEquals(before,occurrenceSeries())}
+    suspend fun symptomFalseResultAfterMutationRollsBack() {seedSymptomParent();activeGapSeries();assertFails{symptomChange {it.execute("INSERT INTO occurrence_symptom_cross_ref VALUES(7,8,'1970-01-01','','bad')");false}};assertEquals(0L,tableCount("occurrence_symptom_cross_ref"));assertFalse(gapSeries().coverageUncertain)}
+    suspend fun symptomInactivePreservesMalformedHistory() {seedSymptomParent("monitoring");activeGapSeries();mutate("UPDATE risk_alert_stream SET payload='malformed'");assertTrue(symptomChange());assertEquals(1L,tableCount("occurrence_symptom_cross_ref"))}
+    suspend fun symptomResolvedPreservesClaim() {seedSymptomParent("resolved");activeGapSeries();val before=occurrenceSeries();assertTrue(symptomChange());assertEquals(before,occurrenceSeries())}
+    suspend fun symptomOlderActivePreservesClaim() {seedSymptomParent();mutate("INSERT INTO disease_occurrence(occurrence_id,vineyard_id,block_id,disease_id,status,observed_at,severity,created_at,updated_at) VALUES(9,2,3,4,'active','1970-01-02',50,100,100)");activeGapSeries();val before=occurrenceSeries();assertTrue(symptomChange());assertEquals(before,occurrenceSeries())}
+    suspend fun symptomStaleDraftStopsBeforeHistory() {seedSymptomParent();activeGapSeries();mutate("UPDATE risk_alert_stream SET payload='malformed'");assertFalse(symptomChange(scope=symptomScope().copy(expectedUpdatedAt=99)));assertEquals(0,symptomCalls)}
+    suspend fun symptomMissingParentDoesNotCallDao() {assertFalse(symptomChange());assertEquals(0,symptomCalls)}
+    suspend fun symptomUnassignedParentDoesNotCallDao() {seedSymptomParent();mutate("UPDATE disease_occurrence SET block_id=NULL");assertFalse(symptomChange());assertEquals(0,symptomCalls)}
+    suspend fun symptomForeignParentDoesNotCallDao() {seedSymptomParent();mutate("UPDATE vineyard SET user_id=9 WHERE vineyard_id=2");assertFalse(symptomChange());assertEquals(0,symptomCalls)}
+    suspend fun symptomPrivateForeignDiseaseDoesNotCallDao() {seedSymptomParent();mutate("INSERT INTO workspace VALUES(9,9)");mutate("UPDATE disease SET is_predefined=0,workspace_id=9");assertFalse(symptomChange());assertEquals(0,symptomCalls)}
+    suspend fun symptomPrivateOwnedDiseaseUsesSameProtocol() {seedSymptomParent();mutate("INSERT INTO workspace VALUES(8,1)");mutate("UPDATE disease SET is_predefined=0,workspace_id=8");activeGapSeries();assertTrue(symptomChange());assertTrue(gapSeries().coverageUncertain)}
+    suspend fun symptomMissingSessionDeniesWrite() {seedSymptomParent();sessionRecord=null;assertFailsWith<OccurrenceContextAuthorityUnavailable>{symptomChange()};assertEquals(0,symptomCalls)}
+    suspend fun symptomWrongOwnerDeniesWrite() {seedSymptomParent();assertFailsWith<OccurrenceContextAuthorityUnavailable>{symptomChange(scope=symptomScope().copy(ownerId=9))};assertEquals(0,symptomCalls)}
+    suspend fun symptomInheritedRevokedPermitCannotRenew() {seedSymptomParent();val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data;sessions.clearSession();sessions.createSession(1);assertFailsWith<OccurrenceContextAuthorityUnavailable>{withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)){symptomChange(symptomWriter(sessions))}};assertEquals(0,symptomCalls)}
+    suspend fun symptomInheritedWrongVineyardDenied() {seedSymptomParent();val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data;assertFailsWith<OccurrenceContextAuthorityUnavailable>{withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,20)){symptomChange(symptomWriter(sessions))}};assertEquals(0,symptomCalls)}
+    suspend fun symptomQueuedReloginCannotRenew()=coroutineScope {
+        seedSymptomParent();val sessions=sessionManager();val gate=DiseaseRiskEvaluationCoordinator();val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
+        val holder=async {gate.withExclusiveEvaluation {entered.complete(Unit);release.await()}};entered.await()
+        val action=async(start=CoroutineStart.UNDISPATCHED){runCatching {symptomChange(symptomWriter(sessions,gate))}}
+        try {withTimeout(5000){sessions.clearSession();sessions.createSession(1)}} finally {release.complete(Unit)}
+        holder.await();assertIs<OccurrenceContextAuthorityUnavailable>(action.await().exceptionOrNull());assertEquals(0,symptomCalls);assertNull(active)
+    }
+    suspend fun symptomCallbackFailureRollsBack() {seedSymptomParent();activeGapSeries();assertFails{symptomChange {it.execute("INSERT INTO occurrence_symptom_cross_ref VALUES(7,8,'1970-01-01','','bad')");error("controlled failure")}};assertEquals(0L,tableCount("occurrence_symptom_cross_ref"));assertFalse(gapSeries().coverageUncertain)}
+    suspend fun symptomCancellationRollsBack() {seedSymptomParent();activeGapSeries();assertFailsWith<CancellationException>{symptomChange {it.execute("INSERT INTO occurrence_symptom_cross_ref VALUES(7,8,'1970-01-01','','bad')");throw CancellationException("cancelled")}};assertEquals(0L,tableCount("occurrence_symptom_cross_ref"));assertFalse(gapSeries().coverageUncertain);assertNull(active)}
+    suspend fun symptomAuditFailureRollsBack() {seedSymptomParent();activeGapSeries();boundFailureAfter="INSERT INTO risk_alert_audit";assertFails{symptomChange()};boundFailureAfter=null;assertEquals(0L,tableCount("occurrence_symptom_cross_ref"));assertFalse(gapSeries().coverageUncertain)}
+    suspend fun symptomClockRollbackRollsBack() {seedSymptomParent();activeGapSeries();automationNow=1;assertFails{symptomChange()};assertEquals(0L,tableCount("occurrence_symptom_cross_ref"));assertFalse(gapSeries().coverageUncertain)}
+    suspend fun symptomParentMutationIsRejected() {seedSymptomParent();assertFails{symptomChange {it.execute("UPDATE disease_occurrence SET status='resolved' WHERE occurrence_id=7");true}};assertEquals("active",occurrenceRow()[0])}
+    suspend fun symptomOwnerTransferIsRejected() {seedSymptomParent();assertFails{symptomChange {it.execute("UPDATE vineyard SET user_id=9 WHERE vineyard_id=2");true}};assertEquals(1L,driver.open(path).use {c ->c.prepare("SELECT user_id FROM vineyard WHERE vineyard_id=2").use {check(it.step());it.getLong(0)}})}
+    suspend fun symptomRemovedConfigurationStillInvalidates() {seedSymptomParent();activeGapSeries();mutate("DELETE FROM disease_risk_monitoring_configuration");mutate("DELETE FROM risk_alert_consent");assertTrue(symptomChange());assertTrue(gapSeries().coverageUncertain)}
+    suspend fun symptomPendingWithoutStreamIsInvalidated() {seedSymptomParent();consent(true);capture(bound(sessionManager()));assertTrue(symptomChange());assertEquals(1L,attemptCount("INVALIDATED"));assertNoCompletionWrites()}
+    suspend fun symptomEmptyPlanStillWrites() {seedSymptomParent();mutate("DELETE FROM disease_risk_monitoring_configuration");assertTrue(symptomChange());assertEquals(1L,tableCount("occurrence_symptom_cross_ref"));assertNoCompletionWrites()}
+    suspend fun symptomRetainsLinkedAndOtherDiseaseHistory() {seedSymptomParent();activeGapSeries();mutate("UPDATE disease_risk_evaluation SET block_id=3,disease_id=4");mutate("INSERT INTO disease_risk_evaluation(evaluation_id,vineyard_id,block_id,disease_id) VALUES(98,2,3,4),(99,2,3,5)");assertTrue(symptomChange());assertEquals(2L,count());assertEquals(1L,tableCount("risk_alert_receipt"))}
+    suspend fun symptomResetsOnlyAffectedDiseaseState() {seedSymptomParent();activeGapSeries();mutate("INSERT INTO disease_risk_model_state VALUES(2,3,4,'DOWNY_MILDEW_SECONDARY','v','x','{}',99),(2,3,5,'BOTRYTIS','v','x','{}',99)");assertTrue(symptomChange());assertEquals(1L,tableCount("disease_risk_model_state"))}
 }

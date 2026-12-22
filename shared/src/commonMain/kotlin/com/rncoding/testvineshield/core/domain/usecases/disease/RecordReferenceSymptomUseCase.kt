@@ -56,8 +56,12 @@ class RecordReferenceSymptomUseCase(
                     existing.symptomId, existing.observedOn, existing.notes, observedOn, normalizedNotes
                 )
             }
+            val recordedValue=when(recorded) {
+                is Result.Error ->return recorded
+                is Result.Success ->recorded.data
+            }
             if (users.currentUserOrNull()?.userId != ownerId) Result.Error(AuthError.NoActiveSession)
-            else if (recorded) Result.Success(Unit)
+            else if (recordedValue) Result.Success(Unit)
             else Result.Error(DiseaseError.InvalidInput("The observation or symptom changed. Close and reopen it.", reason = DiseaseValidationReason.SymptomChanged))
         } catch (error: CancellationException) {
             throw error
@@ -80,8 +84,12 @@ class RecordReferenceSymptomUseCase(
                 ownerId, vineyardId, blockId, observation.id, observation.updatedAt,
                 existing.symptomId, existing.observedOn, existing.notes
             )
+            val removedValue=when(removed) {
+                is Result.Error ->return removed
+                is Result.Success ->removed.data
+            }
             if (users.currentUserOrNull()?.userId != ownerId) Result.Error(AuthError.NoActiveSession)
-            else if (removed) Result.Success(Unit)
+            else if (removedValue) Result.Success(Unit)
             else Result.Error(DiseaseError.InvalidInput("The observation or symptom changed. Close and reopen it.", reason = DiseaseValidationReason.SymptomChanged))
         } catch (error: CancellationException) {
             throw error
