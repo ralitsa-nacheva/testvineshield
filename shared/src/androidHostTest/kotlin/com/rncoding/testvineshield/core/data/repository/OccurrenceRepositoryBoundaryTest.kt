@@ -14,7 +14,8 @@ import kotlin.test.*
 class OccurrenceRepositoryBoundaryTest {
     private val dao=mockk<DiseaseOccurrenceDao>()
     private val edits=mockk<OccurrenceContextWrites>()
-    private val repository=DiseaseRepositoryImpl(mockk(),dao,mockk(),mockk(),mockk(),mockk(),mockk(),mockk(),mockk(),edits)
+    private val creates=mockk<OccurrenceCreationWrites>()
+    private val repository=DiseaseRepositoryImpl(mockk(),dao,mockk(),mockk(),mockk(),mockk(),mockk(),mockk(),mockk(),edits,creates)
     private val date=LocalDate(2026,12,1)
     private suspend fun invoke(status:Boolean):Result<Boolean,AppError> = if(status)
         repository.updateOwnedBlockOccurrenceStatus(1,2,3,7,100,DiseaseOccurrenceStatus.MONITORING,null,200)
@@ -46,5 +47,30 @@ class OccurrenceRepositoryBoundaryTest {
     @Test fun cancellationPropagatesForBothEdits():Unit=runBlocking {
         coEvery {edits.update(any())} throws CancellationException("cancelled")
         for(status in listOf(true,false))assertFailsWith<CancellationException>{invoke(status)}
+    }
+
+    private fun newOccurrence()=com.rncoding.testvineshield.core.domain.datamodels.DiseaseOccurrenceDomainModel(0,4,2,3,date,50,DiseaseOccurrenceStatus.ACTIVE,null,100,100,"created")
+    @Test fun creationUsesGuardedInsertBoundary():Unit=runBlocking {
+        val value=newOccurrence();coEvery {creates.create(1,value)} returns 8L
+        assertEquals(Result.Success(8L),repository.createOwnedBlockOccurrence(1,value))
+        coVerify(exactly=1) {creates.create(1,value)};confirmVerified(dao)
+    }
+    @Test fun creationUnavailableScopeRemainsNull():Unit=runBlocking {
+        coEvery {creates.create(any(),any())} returns null
+        assertEquals(Result.Success(null),repository.createOwnedBlockOccurrence(1,newOccurrence()))
+    }
+    @Test fun creationLostAuthorityIsTyped():Unit=runBlocking {
+        coEvery {creates.create(any(),any())} throws OccurrenceContextAuthorityUnavailable()
+        assertEquals(Result.Error(AuthError.NoActiveSession),repository.createOwnedBlockOccurrence(1,newOccurrence()))
+    }
+    @Test fun creationFailureRetainsInsertCause():Unit=runBlocking {
+        val cause=IllegalStateException("controlled insertion failure")
+        coEvery {creates.create(any(),any())} throws cause
+        val error=assertIs<DatabaseError.Unknown>(assertIs<Result.Error<*>>(repository.createOwnedBlockOccurrence(1,newOccurrence())).error)
+        assertEquals(DatabaseError.Operation.INSERT,error.operation);assertSame(cause,error.cause)
+    }
+    @Test fun creationCancellationPropagates():Unit=runBlocking {
+        coEvery {creates.create(any(),any())} throws CancellationException("cancelled")
+        assertFailsWith<CancellationException>{repository.createOwnedBlockOccurrence(1,newOccurrence())}
     }
 }

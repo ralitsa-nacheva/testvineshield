@@ -660,4 +660,71 @@ class RoomRiskInputSnapshotIntegrationTest {
     }
     @Test fun keyedOccurrenceDetailsInvalidateOnGeneratedRoomWriter():Unit=runBlocking {keyedOccurrenceEdit(false)}
     @Test fun keyedOccurrenceStatusInvalidatesOnGeneratedRoomWriter():Unit=runBlocking {keyedOccurrenceEdit(true)}
+    private suspend fun checkBoundOccurrenceCreation(driver:androidx.sqlite.SQLiteDriver,active:Boolean) {
+        withContext(Dispatchers.IO) {
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val root=File(context.cacheDir,"room-occurrence-create-${UUID.randomUUID()}");check(root.mkdirs())
+            val database=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,File(root,"create.db").absolutePath),driver)
+            try {
+                val owner=database.userDao().insertUser(UserEntity(email="occurrence-create@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
+                seedProtectedRestoreGraph(database,owner)
+                val sessions=com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(owner)
+                val gate=DiseaseRiskEvaluationCoordinator()
+                val catalogue=com.rncoding.testvineshield.core.data.repository.WorkspaceCatalogueRepositoryImpl(database,
+                    object:com.rncoding.testvineshield.core.domain.auth.AuthenticatedUserSource {
+                        private val user=com.rncoding.testvineshield.core.domain.datamodels.UserDomainModel(owner,"occurrence-create@example.invalid")
+                        override fun currentUserOrNull()=user
+                        override fun observeUser()=kotlinx.coroutines.flow.flowOf(user)
+                    },com.rncoding.testvineshield.core.data.local.mappers.DiseaseMapper(),com.rncoding.testvineshield.core.data.local.mappers.SymptomMapper())
+                val repository=com.rncoding.testvineshield.core.data.repository.DiseaseRepositoryImpl(
+                    database.diseaseDao(),database.diseaseOccurrenceDao(),database.symptomDao(),database.diseaseAlertDao(),
+                    com.rncoding.testvineshield.core.data.local.mappers.DiseaseMapper(),com.rncoding.testvineshield.core.data.local.mappers.DiseaseOccurrenceMapper(),
+                    com.rncoding.testvineshield.core.data.local.mappers.SymptomMapper(),com.rncoding.testvineshield.core.data.local.mappers.DiseaseAlertMapper(),
+                    catalogue,database,sessions,com.rncoding.testvineshield.core.data.time.SystemAppClock(),gate)
+                val dao=database.diseaseOccurrenceDao();val existing=assertNotNull(dao.getDiseaseOccurrenceById(100))
+                assertNull(existing.blockId,"The backup fixture's existing occurrence remains unassigned")
+                assertNotNull(database.blockDao().getBlockById(100,100),"Creation target block must exist")
+                val now=com.rncoding.testvineshield.core.data.time.SystemAppClock().nowMillis()
+                val value=com.rncoding.testvineshield.core.domain.datamodels.DiseaseOccurrenceDomainModel(0,100,100,100,LocalDate(2026,12,1),50,
+                    if(active)com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.ACTIVE else com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.MONITORING,
+                    null,now,now,"new occurrence 🍇")
+                val tx=RoomRiskSnapshotTransactions(database);val type=DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS
+                tx.write {it.execute("UPDATE risk_alert_receipt SET evaluation_id=100")}
+                val before=tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()}
+                val unavailable=repository.createOwnedBlockOccurrence(owner,value.copy(blockId=999))
+                assertNull(assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<Long?>>(unavailable,"Unavailable scope failed unexpectedly: $unavailable").data)
+                coroutineScope {
+                    val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
+                    val holder=async {gate.withExclusiveEvaluation {entered.complete(Unit);release.await()}};entered.await()
+                    val queued=async(start=CoroutineStart.UNDISPATCHED){repository.createOwnedBlockOccurrence(owner,value)}
+                    try {withTimeout(10_000){sessions.clearSession();sessions.createSession(owner)}} finally {release.complete(Unit)}
+                    holder.await()
+                    assertEquals(com.rncoding.testvineshield.core.domain.error.AuthError.NoActiveSession,assertIs<com.rncoding.testvineshield.core.domain.error.Result.Error<*>>(queued.await()).error)
+                }
+                assertEquals(existing,dao.getDiseaseOccurrenceById(100))
+                assertEquals(before,tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()})
+                database.useReaderConnection {c ->c.usePrepared("SELECT count(*) FROM disease_occurrence") {check(it.step());assertEquals(1L,it.getLong(0))}}
+                val created=repository.createOwnedBlockOccurrence(owner,value)
+                val id=assertNotNull(assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<Long?>>(created,"Current occurrence creation failed: $created").data)
+                assertTrue(id>100,"Generated identity must not reuse the existing occurrence")
+                assertEquals(value.copy(occurrenceId=id),com.rncoding.testvineshield.core.data.local.mappers.DiseaseOccurrenceMapper().toDomain(assertNotNull(dao.getDiseaseOccurrenceById(id))))
+                assertEquals(existing,dao.getDiseaseOccurrenceById(100),"Creation must not assign or overwrite the old unassigned row")
+                val after=tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()}
+                if(active)assertEquals(before.revision+1,after.revision) else assertEquals(before,after)
+                database.useReaderConnection {c ->
+                    c.usePrepared("SELECT count(*) FROM disease_occurrence") {check(it.step());assertEquals(2L,it.getLong(0))}
+                    c.usePrepared("SELECT count(*) FROM disease_risk_model_state WHERE vineyard_id=100 AND block_id=100 AND disease_id=100") {check(it.step());assertEquals(if(active)0L else 1L,it.getLong(0))}
+                    c.usePrepared("SELECT evaluation_id FROM risk_alert_receipt") {check(it.step());assertEquals(100L,it.getLong(0));assertFalse(it.step())}
+                    c.usePrepared("SELECT count(*) FROM disease_risk_evaluation") {check(it.step());assertEquals(1L,it.getLong(0))}
+                }
+            } finally {database.close();check(root.deleteRecursively())}
+        }
+    }
+    @Test fun activeOccurrenceCreationInvalidatesOnGeneratedRoomWriter():Unit=runBlocking {checkBoundOccurrenceCreation(androidx.sqlite.driver.bundled.BundledSQLiteDriver(),true)}
+    @Test fun inactiveOccurrenceCreationPreservesClaimsOnGeneratedRoomWriter():Unit=runBlocking {checkBoundOccurrenceCreation(androidx.sqlite.driver.bundled.BundledSQLiteDriver(),false)}
+    private suspend fun keyedOccurrenceCreation(active:Boolean) {
+        io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->io.github.pasichdev.sealite.SealiteDriver(key).use {checkBoundOccurrenceCreation(it,active)}}
+    }
+    @Test fun keyedActiveOccurrenceCreationInvalidatesOnGeneratedRoomWriter():Unit=runBlocking {keyedOccurrenceCreation(true)}
+    @Test fun keyedInactiveOccurrenceCreationPreservesClaimsOnGeneratedRoomWriter():Unit=runBlocking {keyedOccurrenceCreation(false)}
 }

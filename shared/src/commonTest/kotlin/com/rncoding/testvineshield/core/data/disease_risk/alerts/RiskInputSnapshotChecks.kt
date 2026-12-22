@@ -1197,4 +1197,62 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
         assertEquals(1,occurrenceWriteCalls);assertEquals("assigned fixture",occurrenceRow()[4]);assertEquals(before,occurrenceSeries())
     }
 
+    private var creationCalls=0
+    private var creationFault=false
+    private var creationCancel=false
+    private var creationNull=false
+    private var creationOverride:Long?=null
+    private var creationCallback:suspend(RiskAlertJournalSql,Long)->Unit={_,_->}
+    private fun creationValue()=com.rncoding.testvineshield.core.domain.datamodels.DiseaseOccurrenceDomainModel(0,4,2,3,kotlinx.datetime.LocalDate(1970,1,1),50,com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.ACTIVE,null,100,100,"created")
+    private fun creationWriter(sessions:SessionManager=sessionManager(),gate:DiseaseRiskEvaluationCoordinator=DiseaseRiskEvaluationCoordinator())=RiskOccurrenceCreationWriter(tx,sessions,automationClock,gate) {sql,_,v ->
+        creationCalls++
+        sql.execute("""INSERT INTO disease_occurrence(disease_id,vineyard_id,block_id,observed_at,severity,status,cured_at,created_at,updated_at,notes)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)""",v.diseaseId,v.vineyardId,v.blockId,v.observedAt.toString(),v.severity.toLong(),v.status.dbValue,v.curedAt?.toString(),v.createdAt,v.updatedAt,v.notes)
+        val id=sql.statement("SELECT last_insert_rowid()") {check(it.step());it.getLong(0)}
+        creationCallback(sql,id)
+        if(creationCancel)throw CancellationException("controlled insertion cancellation")
+        if(creationFault)error("controlled insertion failure")
+        if(creationNull)null else creationOverride ?: id
+    }
+    suspend fun occurrenceCreateActiveInvalidatesClaimsAndPending() {val service=activeGapSeries();val ticket=capture(service);val id=assertNotNull(creationWriter().create(1,creationValue()));assertTrue(id>0);assertEquals(1L,tableCount("disease_occurrence"));assertTrue(gapSeries().coverageUncertain);assertEquals(1L,attemptCount("INVALIDATED"));assertFalse(service.commit(ticket,evaluation()));assertEquals(1L,count())}
+    suspend fun occurrenceCreateInactivePreservesClaims() {activeGapSeries();val before=occurrenceSeries();assertNotNull(creationWriter().create(1,creationValue().copy(status=com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.MONITORING)));assertEquals(before,occurrenceSeries());assertEquals(1L,tableCount("disease_occurrence"))}
+    suspend fun occurrenceCreateResolvedPreservesClaims() {activeGapSeries();val before=occurrenceSeries();assertNotNull(creationWriter().create(1,creationValue().copy(status=com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.RESOLVED,curedAt=kotlinx.datetime.LocalDate(1970,1,2))));assertEquals(before,occurrenceSeries())}
+    suspend fun occurrenceCreateMissingBlockReturnsUnavailable() {assertNull(creationWriter().create(1,creationValue().copy(blockId=999)));assertEquals(0,creationCalls)}
+    suspend fun occurrenceCreateNullBlockDoesNotInsert() {assertNull(creationWriter().create(1,creationValue().copy(blockId=null)));assertEquals(0,creationCalls)}
+    suspend fun occurrenceCreateForeignParentReturnsUnavailable() {assertNull(creationWriter().create(1,creationValue().copy(vineyardId=20)));assertEquals(0,creationCalls)}
+    suspend fun occurrenceCreateMissingDiseaseReturnsUnavailable() {assertNull(creationWriter().create(1,creationValue().copy(diseaseId=999)));assertEquals(0,creationCalls)}
+    suspend fun occurrenceCreateForeignPrivateDiseaseIsUnavailable() {mutate("INSERT INTO workspace VALUES(9,9)");mutate("UPDATE disease SET is_predefined=0,workspace_id=9 WHERE disease_id=4");assertNull(creationWriter().create(1,creationValue()));assertEquals(0,creationCalls)}
+    suspend fun occurrenceCreateOwnedPrivateDiseaseIsAvailable() {mutate("INSERT INTO workspace VALUES(8,1)");mutate("UPDATE disease SET is_predefined=0,workspace_id=8 WHERE disease_id=4");assertNotNull(creationWriter().create(1,creationValue()));assertEquals(1,creationCalls)}
+    suspend fun occurrenceCreateLoggedOutIsDenied() {sessionRecord=null;assertFailsWith<OccurrenceContextAuthorityUnavailable>{creationWriter().create(1,creationValue())};assertEquals(0,creationCalls)}
+    suspend fun occurrenceCreateWrongOwnerIsDenied() {assertFailsWith<OccurrenceContextAuthorityUnavailable>{creationWriter().create(9,creationValue())};assertEquals(0,creationCalls)}
+    suspend fun occurrenceCreateRevokedInheritedPermitCannotRenew() {val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data;sessions.clearSession();sessions.createSession(1);assertFailsWith<OccurrenceContextAuthorityUnavailable>{withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)){creationWriter(sessions).create(1,creationValue())}};assertEquals(0,creationCalls)}
+    suspend fun occurrenceCreateWrongInheritedVineyardIsDenied() {val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data;assertFailsWith<OccurrenceContextAuthorityUnavailable>{withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,20)){creationWriter(sessions).create(1,creationValue())}};assertEquals(0,creationCalls)}
+    suspend fun occurrenceCreateForeignIssuerIsDenied() {val permit=(sessionManager().issueOperationPermit(1) as AppResult.Success).data;assertFailsWith<OccurrenceContextAuthorityUnavailable>{withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)){creationWriter().create(1,creationValue())}};assertEquals(0,creationCalls)}
+    suspend fun occurrenceCreateQueuedReloginCannotRenew():Unit=coroutineScope {
+        val sessions=sessionManager();val gate=DiseaseRiskEvaluationCoordinator();val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
+        val holder=async {gate.withExclusiveEvaluation {entered.complete(Unit);release.await()}};entered.await()
+        val action=async(start=CoroutineStart.UNDISPATCHED){runCatching {creationWriter(sessions,gate).create(1,creationValue())}}
+        assertNull(active);assertEquals(0,readerLeases);sessions.clearSession();sessions.createSession(1);release.complete(Unit);holder.await()
+        assertIs<OccurrenceContextAuthorityUnavailable>(action.await().exceptionOrNull());assertEquals(0,creationCalls)
+    }
+    suspend fun occurrenceCreateFaultRollsBackInsertion() {activeGapSeries();creationFault=true;assertFails{creationWriter().create(1,creationValue())};assertEquals(0L,tableCount("disease_occurrence"));assertFalse(gapSeries().coverageUncertain)}
+    suspend fun occurrenceCreateCancellationRollsBackInsertion() {activeGapSeries();creationCancel=true;assertFailsWith<CancellationException>{creationWriter().create(1,creationValue())};assertEquals(0L,tableCount("disease_occurrence"));assertFalse(gapSeries().coverageUncertain)}
+    suspend fun occurrenceCreateAuditFaultRollsBackInsertion() {activeGapSeries();boundFailureAfter="INSERT INTO risk_alert_audit";assertFails{creationWriter().create(1,creationValue())};boundFailureAfter=null;assertEquals(0L,tableCount("disease_occurrence"));assertFalse(gapSeries().coverageUncertain)}
+    suspend fun occurrenceCreateClockRollbackStopsInsertion() {activeGapSeries();automationNow=1;assertFails{creationWriter().create(1,creationValue())};assertEquals(0L,tableCount("disease_occurrence"));assertFalse(gapSeries().coverageUncertain)}
+    suspend fun occurrenceCreateMalformedAffectedClaimStopsBeforeDao() {activeGapSeries();mutate("UPDATE risk_alert_stream SET payload='malformed'");assertFails{creationWriter().create(1,creationValue())};assertEquals(0,creationCalls)}
+    suspend fun occurrenceCreateInactiveDoesNotDecodeMalformedClaim() {activeGapSeries();mutate("UPDATE risk_alert_stream SET payload='malformed'");assertNotNull(creationWriter().create(1,creationValue().copy(status=com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.MONITORING)))}
+    suspend fun occurrenceCreateRemovedConfigurationStillInvalidates() {activeGapSeries();mutate("DELETE FROM disease_risk_monitoring_configuration");mutate("DELETE FROM risk_alert_consent");assertNotNull(creationWriter().create(1,creationValue()));assertTrue(gapSeries().coverageUncertain)}
+    suspend fun occurrenceCreatePendingWithoutStreamIsInvalidated() {consent(true);capture(bound(sessionManager()));assertNotNull(creationWriter().create(1,creationValue()));assertEquals(1L,attemptCount("INVALIDATED"));assertNoCompletionWrites()}
+    suspend fun occurrenceCreateEmptyPlanStillInserts() {mutate("DELETE FROM disease_risk_monitoring_configuration");assertNotNull(creationWriter().create(1,creationValue()));assertEquals(1L,tableCount("disease_occurrence"));assertNoCompletionWrites()}
+    suspend fun occurrenceCreatePreservesLinkedAndOtherDiseaseHistory() {activeGapSeries();mutate("UPDATE disease_risk_evaluation SET block_id=3,disease_id=4");mutate("INSERT INTO disease_risk_evaluation(evaluation_id,vineyard_id,block_id,disease_id) VALUES(98,2,3,4),(99,2,3,5)");assertNotNull(creationWriter().create(1,creationValue()));assertEquals(2L,count());assertEquals(1L,tableCount("risk_alert_receipt"))}
+    suspend fun occurrenceCreateResetsOnlyAffectedDiseaseState() {activeGapSeries();mutate("INSERT INTO disease_risk_model_state VALUES(2,3,4,'DOWNY_MILDEW_SECONDARY','v','x','{}',99),(2,3,5,'BOTRYTIS','v','x','{}',99)");assertNotNull(creationWriter().create(1,creationValue()));assertEquals(1L,tableCount("disease_risk_model_state"))}
+    suspend fun occurrenceCreateOtherDiseasePayloadDoesNotBlock() {activeGapSeries();mutate("INSERT INTO risk_alert_stream(stream_key,owner_id,vineyard_id,block_id,disease_id,revision,assessment_key,payload) VALUES('other',9,2,3,5,1,'other','malformed')");assertNotNull(creationWriter().create(1,creationValue()));assertTrue(gapSeries().coverageUncertain)}
+    suspend fun occurrenceCreateReturnedOldIdentityRollsBack() {seedEditedOccurrence();creationOverride=7;assertFails{creationWriter().create(1,creationValue())};assertEquals(1L,tableCount("disease_occurrence"))}
+    suspend fun occurrenceCreateReturnedNullRollsBack() {creationNull=true;assertFails{creationWriter().create(1,creationValue())};assertEquals(0L,tableCount("disease_occurrence"))}
+    suspend fun occurrenceCreateWrongFieldsCallbackRollsBack() {creationCallback={sql,id ->sql.execute("UPDATE disease_occurrence SET notes='unexpected' WHERE occurrence_id=?1",id)};assertFails{creationWriter().create(1,creationValue())};assertEquals(0L,tableCount("disease_occurrence"))}
+    suspend fun occurrenceCreateOwnerTransferCallbackRollsBack() {creationCallback={sql,_->sql.execute("UPDATE vineyard SET user_id=9 WHERE vineyard_id=2")};assertFails{creationWriter().create(1,creationValue())};assertEquals(0L,tableCount("disease_occurrence"))}
+    suspend fun occurrenceCreateExplicitIdentityIsRejected() {assertFailsWith<IllegalArgumentException>{creationWriter().create(1,creationValue().copy(occurrenceId=7))};assertEquals(0,creationCalls)}
+    suspend fun occurrenceCreateUnicodeAndNullMetadataSurvive() {val first=assertNotNull(creationWriter().create(1,creationValue().copy(notes="Лоза\u0000🍇")));val second=assertNotNull(creationWriter().create(1,creationValue().copy(notes=null)));assertTrue(second>first);assertEquals(2L,tableCount("disease_occurrence"))}
+    suspend fun occurrenceCreateNoLeaseEscapes() {assertNotNull(creationWriter().create(1,creationValue()));assertNull(active);assertEquals(0,readerLeases)}
+
 }

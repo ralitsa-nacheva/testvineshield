@@ -19,7 +19,7 @@ interface DiseaseRepository {
         ownerId: Long, vineyardId: Long, blockId: Long
     ): Flow<List<BlockDiseaseObservation>>
 
-    suspend fun createOwnedBlockOccurrence(ownerId: Long, occurrence: DiseaseOccurrenceDomainModel): Long?
+    suspend fun createOwnedBlockOccurrence(ownerId: Long, occurrence: DiseaseOccurrenceDomainModel): Result<Long?, AppError>
 
     suspend fun updateOwnedBlockOccurrenceStatus(
         ownerId: Long,

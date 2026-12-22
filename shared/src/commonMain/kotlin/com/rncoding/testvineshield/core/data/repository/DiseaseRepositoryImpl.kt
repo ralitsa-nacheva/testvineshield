@@ -43,7 +43,8 @@ class DiseaseRepositoryImpl internal constructor(
     private val symptomMapper: SymptomMapper,
     private val diseaseAlertMapper: DiseaseAlertMapper,
     private val workspaceCatalogue: com.rncoding.testvineshield.core.domain.repository.WorkspaceCatalogueRepository,
-    private val occurrenceEdits: OccurrenceContextWrites
+    private val occurrenceEdits: OccurrenceContextWrites,
+    private val occurrenceCreates: OccurrenceCreationWrites
 ) : DiseaseRepository {
     constructor(
         diseaseDao: DiseaseDao, diseaseOccurrenceDao: DiseaseOccurrenceDao, symptomDao: SymptomDao,
@@ -65,6 +66,8 @@ class DiseaseRepositoryImpl internal constructor(
                     scope.ownerId,scope.vineyardId,scope.blockId,scope.occurrenceId,scope.expectedUpdatedAt,
                     edit.observedOn,edit.severity,edit.notes,scope.updatedAt)
             }
+        },RiskOccurrenceCreationWriter(RoomRiskSnapshotTransactions(database),sessions,clock,evaluationCoordinator) { _, owner, occurrence ->
+            diseaseOccurrenceDao.insertOwnedBlockOccurrence(owner,diseaseOccurrenceMapper.toEntity(occurrence))
         })
 
     private suspend fun editOccurrence(edit: OccurrenceContextEdit): Result<Boolean,AppError> = try {
@@ -101,8 +104,15 @@ class DiseaseRepositoryImpl internal constructor(
             }
         }
 
-    override suspend fun createOwnedBlockOccurrence(ownerId: Long, occurrence: DiseaseOccurrenceDomainModel): Long? =
-        diseaseOccurrenceDao.insertOwnedBlockOccurrence(ownerId, diseaseOccurrenceMapper.toEntity(occurrence))
+    override suspend fun createOwnedBlockOccurrence(ownerId: Long, occurrence: DiseaseOccurrenceDomainModel): Result<Long?,AppError> = try {
+        Result.Success(occurrenceCreates.create(ownerId,occurrence))
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: OccurrenceContextAuthorityUnavailable) {
+        Result.Error(AuthError.NoActiveSession)
+    } catch (error: Exception) {
+        Result.Error(DatabaseError.Unknown(DatabaseError.Operation.INSERT,error))
+    }
 
     override suspend fun updateOwnedBlockOccurrenceStatus(
         ownerId: Long,

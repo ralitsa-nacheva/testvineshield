@@ -43,7 +43,7 @@ class CreateDiseaseOccurrenceUseCase(
                 ?.let { return Result.Error(it) }
             currentCoroutineContext().ensureActive()
             if (users.currentUserOrNull()?.userId != ownerId) return Result.Error(AuthError.NoActiveSession)
-            val id = diseases.createOwnedBlockOccurrence(
+            val id = when (val created = diseases.createOwnedBlockOccurrence(
                 ownerId,
                 DiseaseOccurrenceDomainModel(
                     occurrenceId = 0,
@@ -58,7 +58,10 @@ class CreateDiseaseOccurrenceUseCase(
                     updatedAt = now,
                     notes = normalizedNotes
                 )
-            ) ?: return Result.Error(DiseaseError.InvalidInput("The block or disease is no longer available in this workspace.", reason = DiseaseValidationReason.ScopeUnavailable))
+            )) {
+                is Result.Error -> return created
+                is Result.Success -> created.data
+            } ?: return Result.Error(DiseaseError.InvalidInput("The block or disease is no longer available in this workspace.", reason = DiseaseValidationReason.ScopeUnavailable))
             if (users.currentUserOrNull()?.userId != ownerId) Result.Error(AuthError.NoActiveSession)
             else Result.Success(id)
         } catch (error: CancellationException) {
