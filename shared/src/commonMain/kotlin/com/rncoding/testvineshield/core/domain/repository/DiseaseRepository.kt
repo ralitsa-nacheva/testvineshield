@@ -5,6 +5,8 @@ import com.rncoding.testvineshield.core.domain.datamodels.DiseaseDomainModel
 import com.rncoding.testvineshield.core.domain.datamodels.DiseaseOccurrenceDomainModel
 import com.rncoding.testvineshield.core.domain.datamodels.SymptomDomainModel
 import com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus
+import com.rncoding.testvineshield.core.domain.error.AppError
+import com.rncoding.testvineshield.core.domain.error.Result
 import kotlinx.datetime.LocalDate
 import com.rncoding.testvineshield.core.domain.datamodels.CompletedBlockActivity
 import com.rncoding.testvineshield.core.domain.datamodels.LinkedObservationActivity
@@ -28,7 +30,7 @@ interface DiseaseRepository {
         status: DiseaseOccurrenceStatus,
         curedAt: LocalDate?,
         updatedAt: Long
-    ): Boolean
+    ): Result<Boolean, AppError>
 
     suspend fun updateOwnedBlockOccurrenceDetails(
         ownerId: Long,
@@ -40,7 +42,7 @@ interface DiseaseRepository {
         severity: Int,
         notes: String?,
         updatedAt: Long
-    ): Boolean
+    ): Result<Boolean, AppError>
 
     suspend fun recordOwnedReferenceSymptom(
         ownerId: Long, vineyardId: Long, blockId: Long, occurrenceId: Long,

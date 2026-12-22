@@ -1108,4 +1108,93 @@ internal class RiskInputSnapshotChecks(private val driver:SQLiteDriver,private v
     suspend fun monitoringQueueDraftRetainsValidAuthority()=monitoringQueueCheck("draft",revoke=false)
     suspend fun monitoringQueueCancellationWritesNothing()=monitoringQueueCheck("save",revoke=false,cancel=true)
 
+    private var occurrenceWriteCalls=0
+    private var occurrenceFault=false
+    private var occurrenceCancel=false
+    private var occurrenceCallback:suspend(RiskAlertJournalSql)->Unit={}
+    private fun seedEditedOccurrence(status:String="active")=mutate("INSERT INTO disease_occurrence(occurrence_id,vineyard_id,block_id,disease_id,status,observed_at,severity,created_at,updated_at,notes) VALUES(7,2,3,4,'$status','1970-01-01',50,100,100,'original')")
+    private fun occurrenceScope(expected:Long=100)=OccurrenceEditScope(1,2,3,7,expected,200)
+    private fun occurrenceDetails(date:kotlinx.datetime.LocalDate=kotlinx.datetime.LocalDate(1970,1,1),severity:Int=60,notes:String?="edited",expected:Long=100)=OccurrenceContextEdit.Details(occurrenceScope(expected),date,severity,notes)
+    private fun occurrenceStatus(status:com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus=com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.RESOLVED)=OccurrenceContextEdit.Status(occurrenceScope(),status,if(status==com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.RESOLVED)kotlinx.datetime.LocalDate(1970,1,2) else null)
+    private fun occurrenceWriter(sessions:SessionManager=sessionManager(),gate:DiseaseRiskEvaluationCoordinator=DiseaseRiskEvaluationCoordinator())=RiskOccurrenceContextWriter(tx,sessions,automationClock,gate) {sql,edit ->
+        occurrenceWriteCalls++
+        // Same optimistic WHERE/date constraints as the existing generated DAO. Native cases run the DAO.
+        val q=edit.scope
+        when(edit) {
+            is OccurrenceContextEdit.Details ->sql.execute("""UPDATE disease_occurrence SET observed_at=?1,severity=?2,notes=?3,updated_at=MAX(?4,updated_at+1)
+                WHERE occurrence_id=?5 AND vineyard_id=?6 AND block_id=?7 AND updated_at=?8
+                AND (cured_at IS NULL OR ?1<=cured_at)""",edit.observedOn.toString(),edit.severity.toLong(),edit.notes,q.updatedAt,q.occurrenceId,q.vineyardId,q.blockId,q.expectedUpdatedAt)
+            is OccurrenceContextEdit.Status ->sql.execute("""UPDATE disease_occurrence SET status=?1,cured_at=?2,updated_at=MAX(?3,updated_at+1)
+                WHERE occurrence_id=?4 AND vineyard_id=?5 AND block_id=?6 AND updated_at=?7 AND status!=?1
+                AND (?2 IS NULL OR ?2>=observed_at) AND (?2 IS NULL OR NOT EXISTS (
+                SELECT 1 FROM occurrence_symptom_cross_ref s WHERE s.occurrence_id=disease_occurrence.occurrence_id AND s.observed_at>?2))""",edit.status.dbValue,edit.curedAt?.toString(),q.updatedAt,q.occurrenceId,q.vineyardId,q.blockId,q.expectedUpdatedAt)
+        }
+        val affected=sql.statement("SELECT changes()") {check(it.step());it.getLong(0).toInt()}
+        occurrenceCallback(sql)
+        if(occurrenceCancel)throw CancellationException("controlled occurrence cancellation")
+        if(occurrenceFault)error("controlled occurrence failure")
+        affected
+    }
+    private fun occurrenceRow()=driver.open(path).use {c ->c.prepare("SELECT status,observed_at,severity,updated_at,notes FROM disease_occurrence WHERE occurrence_id=7").use {s ->check(s.step());listOf(s.getText(0),s.getText(1),s.getLong(2).toString(),s.getLong(3).toString(),if(s.isNull(4))null else s.getText(4))}}
+    private suspend fun occurrenceSeries()=tx.read {RiskInputGapStore.observe(it,1,2,3,4,type)}
+    suspend fun occurrenceEditSeverityInvalidatesClaimAndPending() {seedEditedOccurrence();val service=activeGapSeries();val ticket=capture(service);assertEquals(1,occurrenceWriter().update(occurrenceDetails()));assertEquals("60",occurrenceRow()[2]);assertTrue(gapSeries().coverageUncertain);assertEquals(1L,attemptCount("INVALIDATED"));assertFalse(service.commit(ticket,evaluation()));assertEquals(1L,count())}
+    suspend fun occurrenceEditDateInvalidates() {seedEditedOccurrence();activeGapSeries();occurrenceWriter().update(occurrenceDetails(kotlinx.datetime.LocalDate(1970,1,2)));assertTrue(gapSeries().coverageUncertain)}
+    suspend fun occurrenceEditResolutionInvalidates() {seedEditedOccurrence();activeGapSeries();occurrenceWriter().update(occurrenceStatus());assertEquals("resolved",occurrenceRow()[0]);assertTrue(gapSeries().coverageUncertain)}
+    suspend fun occurrenceEditMonitoringInvalidatesActiveInput() {seedEditedOccurrence();activeGapSeries();occurrenceWriter().update(occurrenceStatus(com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.MONITORING));assertTrue(gapSeries().coverageUncertain)}
+    suspend fun occurrenceEditReactivationInvalidates() {seedEditedOccurrence("resolved");activeGapSeries();occurrenceWriter().update(occurrenceStatus(com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.ACTIVE));assertTrue(gapSeries().coverageUncertain)}
+    suspend fun occurrenceEditNotesOnlyPreservesClaims() {seedEditedOccurrence();activeGapSeries();val before=occurrenceSeries();occurrenceWriter().update(occurrenceDetails(severity=50,notes="notes only"));assertEquals("notes only",occurrenceRow()[4]);assertEquals("200",occurrenceRow()[3]);assertEquals(before,occurrenceSeries())}
+    suspend fun occurrenceEditInactiveDetailsPreservesClaims() {seedEditedOccurrence("resolved");activeGapSeries();val before=occurrenceSeries();occurrenceWriter().update(occurrenceDetails());assertEquals(before,occurrenceSeries());assertEquals("60",occurrenceRow()[2])}
+    suspend fun occurrenceEditInactiveStatusPreservesClaims() {seedEditedOccurrence("resolved");activeGapSeries();val before=occurrenceSeries();occurrenceWriter().update(occurrenceStatus(com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.MONITORING));assertEquals(before,occurrenceSeries())}
+    suspend fun occurrenceEditSameStatusReturnsNoRow() {seedEditedOccurrence();activeGapSeries();val before=occurrenceSeries();assertEquals(0,occurrenceWriter().update(occurrenceStatus(com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.ACTIVE)));assertEquals("100",occurrenceRow()[3]);assertEquals(before,occurrenceSeries())}
+    suspend fun occurrenceEditStaleRevisionStopsBeforeDao() {seedEditedOccurrence();activeGapSeries();mutate("UPDATE risk_alert_stream SET payload='malformed'");assertEquals(0,occurrenceWriter().update(occurrenceDetails(expected=99)));assertEquals(0,occurrenceWriteCalls);assertEquals("50",occurrenceRow()[2])}
+    suspend fun occurrenceEditMissingRowReturnsNoRow() {assertEquals(0,occurrenceWriter().update(occurrenceDetails()));assertEquals(0,occurrenceWriteCalls)}
+    suspend fun occurrenceEditWrongParentReturnsNoRow() {seedEditedOccurrence();assertEquals(0,occurrenceWriter().update(occurrenceDetails().copy(scope=occurrenceScope().copy(blockId=30))));assertEquals(0,occurrenceWriteCalls)}
+    suspend fun occurrenceEditForeignParentReturnsNoRow() {seedEditedOccurrence();mutate("UPDATE vineyard SET user_id=9 WHERE vineyard_id=2");assertEquals(0,occurrenceWriter().update(occurrenceDetails()));assertEquals(0,occurrenceWriteCalls)}
+    suspend fun occurrenceEditWrongActiveOwnerIsDenied() {seedEditedOccurrence();sessionRecord=sessionRecord!!.copy(userId=9);assertFailsWith<OccurrenceContextAuthorityUnavailable>{occurrenceWriter().update(occurrenceDetails())};assertEquals(0,occurrenceWriteCalls)}
+    suspend fun occurrenceEditLoggedOutIsDenied() {seedEditedOccurrence();sessionRecord=null;assertFailsWith<OccurrenceContextAuthorityUnavailable>{occurrenceWriter().update(occurrenceDetails())};assertEquals(0,occurrenceWriteCalls)}
+    suspend fun occurrenceEditRevokedInheritedPermitCannotRenew() {seedEditedOccurrence();val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data;sessions.clearSession();sessions.createSession(1);assertFailsWith<OccurrenceContextAuthorityUnavailable>{withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)){occurrenceWriter(sessions).update(occurrenceDetails())}};assertEquals(0,occurrenceWriteCalls)}
+    suspend fun occurrenceEditWrongInheritedVineyardIsDenied() {seedEditedOccurrence();val sessions=sessionManager();val permit=(sessions.issueOperationPermit(1) as AppResult.Success).data;assertFailsWith<OccurrenceContextAuthorityUnavailable>{withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,20)){occurrenceWriter(sessions).update(occurrenceDetails())}};assertEquals(0,occurrenceWriteCalls)}
+    suspend fun occurrenceEditForeignIssuerIsDenied() {seedEditedOccurrence();val permit=(sessionManager().issueOperationPermit(1) as AppResult.Success).data;assertFailsWith<OccurrenceContextAuthorityUnavailable>{withContext(com.rncoding.testvineshield.core.domain.security.RiskEvaluationSessionContext(permit,2)){occurrenceWriter().update(occurrenceDetails())}};assertEquals(0,occurrenceWriteCalls)}
+    suspend fun occurrenceEditQueueRetainsOriginalSession():Unit=coroutineScope {
+        seedEditedOccurrence();val sessions=sessionManager();val gate=DiseaseRiskEvaluationCoordinator();val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
+        val holder=async {gate.withExclusiveEvaluation {entered.complete(Unit);release.await()}};entered.await()
+        val edit=async(start=CoroutineStart.UNDISPATCHED){runCatching {occurrenceWriter(sessions,gate).update(occurrenceDetails())}}
+        assertNull(active);assertEquals(0,readerLeases);sessions.clearSession();sessions.createSession(1);release.complete(Unit);holder.await()
+        assertIs<OccurrenceContextAuthorityUnavailable>(edit.await().exceptionOrNull());assertEquals(0,occurrenceWriteCalls)
+    }
+    suspend fun occurrenceEditFaultRollsBackAllChanges() {seedEditedOccurrence();activeGapSeries();occurrenceFault=true;assertFails{occurrenceWriter().update(occurrenceDetails())};assertEquals("50",occurrenceRow()[2]);assertFalse(gapSeries().coverageUncertain)}
+    suspend fun occurrenceEditCancellationRollsBackAllChanges() {seedEditedOccurrence();activeGapSeries();occurrenceCancel=true;assertFailsWith<CancellationException>{occurrenceWriter().update(occurrenceDetails())};assertEquals("50",occurrenceRow()[2]);assertFalse(gapSeries().coverageUncertain)}
+    suspend fun occurrenceEditAuditFaultRollsBackSource() {seedEditedOccurrence();activeGapSeries();boundFailureAfter="INSERT INTO risk_alert_audit";assertFails{occurrenceWriter().update(occurrenceDetails())};boundFailureAfter=null;assertEquals("50",occurrenceRow()[2]);assertFalse(gapSeries().coverageUncertain)}
+    suspend fun occurrenceEditClockRollbackRollsBackSource() {seedEditedOccurrence();activeGapSeries();automationNow=1;assertFails{occurrenceWriter().update(occurrenceDetails())};assertEquals("50",occurrenceRow()[2]);assertFalse(gapSeries().coverageUncertain)}
+    suspend fun occurrenceEditMalformedAffectedHistoryStopsBeforeDao() {seedEditedOccurrence();activeGapSeries();mutate("UPDATE risk_alert_stream SET payload='malformed'");assertFails{occurrenceWriter().update(occurrenceDetails())};assertEquals(0,occurrenceWriteCalls)}
+    suspend fun occurrenceEditNotesDoesNotDecodeMalformedHistory() {seedEditedOccurrence();activeGapSeries();mutate("UPDATE risk_alert_stream SET payload='malformed'");assertEquals(1,occurrenceWriter().update(occurrenceDetails(severity=50)))}
+    suspend fun occurrenceEditRemovedConfigurationStillInvalidates() {seedEditedOccurrence();activeGapSeries();mutate("DELETE FROM disease_risk_monitoring_configuration");mutate("DELETE FROM risk_alert_consent");occurrenceWriter().update(occurrenceDetails());assertTrue(gapSeries().coverageUncertain)}
+    suspend fun occurrenceEditPendingWithoutStreamIsInvalidated() {seedEditedOccurrence();consent(true);capture(bound(sessionManager()));occurrenceWriter().update(occurrenceDetails());assertEquals(1L,attemptCount("INVALIDATED"));assertNoCompletionWrites()}
+    suspend fun occurrenceEditEmptyRiskPlanStillUpdates() {seedEditedOccurrence();mutate("DELETE FROM disease_risk_monitoring_configuration");assertEquals(1,occurrenceWriter().update(occurrenceDetails()));assertEquals("60",occurrenceRow()[2]);assertNoCompletionWrites()}
+    suspend fun occurrenceEditDoesNotDecodeOtherDiseaseHistory() {seedEditedOccurrence();activeGapSeries();mutate("INSERT INTO disease(disease_id,is_predefined,code) VALUES(5,1,'grape_botrytis')");mutate("INSERT INTO risk_alert_stream(stream_key,owner_id,vineyard_id,block_id,disease_id,revision,assessment_key,payload) VALUES('other',9,2,3,5,1,'other','malformed')");assertEquals(1,occurrenceWriter().update(occurrenceDetails()));assertTrue(gapSeries().coverageUncertain)}
+    suspend fun occurrenceEditResetsOnlyAffectedDiseaseState() {seedEditedOccurrence();activeGapSeries();mutate("INSERT INTO disease_risk_model_state VALUES(2,3,4,'DOWNY_MILDEW_SECONDARY','v','x','{}',99),(2,3,5,'BOTRYTIS','v','x','{}',99)");occurrenceWriter().update(occurrenceDetails());assertEquals(1L,tableCount("disease_risk_model_state"))}
+    suspend fun occurrenceEditRetainsLinkedAndUnrelatedEvaluations() {seedEditedOccurrence();activeGapSeries();mutate("UPDATE disease_risk_evaluation SET block_id=3,disease_id=4");mutate("INSERT INTO disease_risk_evaluation(evaluation_id,vineyard_id,block_id,disease_id) VALUES(98,2,3,4),(99,2,3,5)");occurrenceWriter().update(occurrenceDetails());assertEquals(2L,count());assertEquals(1L,tableCount("risk_alert_receipt"))}
+    suspend fun occurrenceEditResolutionBeforeObservationReturnsNoRow() {seedEditedOccurrence();activeGapSeries();val before=occurrenceSeries();assertEquals(0,occurrenceWriter().update(occurrenceStatus().copy(curedAt=kotlinx.datetime.LocalDate(1969,12,31))));assertEquals(before,occurrenceSeries());assertEquals("active",occurrenceRow()[0])}
+    suspend fun occurrenceEditResolutionBeforeSightingReturnsNoRow() {seedEditedOccurrence();activeGapSeries();mutate("INSERT INTO occurrence_symptom_cross_ref(occurrence_id,symptom_id,observed_at) VALUES(7,999,'1970-01-03')");assertEquals(0,occurrenceWriter().update(occurrenceStatus()));assertEquals("active",occurrenceRow()[0])}
+    suspend fun occurrenceEditDetailsAfterResolutionReturnsNoRow() {seedEditedOccurrence("resolved");mutate("UPDATE disease_occurrence SET cured_at='1970-01-02' WHERE occurrence_id=7");assertEquals(0,occurrenceWriter().update(occurrenceDetails(kotlinx.datetime.LocalDate(1970,1,3))));assertEquals("100",occurrenceRow()[3])}
+    suspend fun occurrenceEditReparentCallbackIsRejected() {seedEditedOccurrence();occurrenceCallback={it.execute("UPDATE disease_occurrence SET block_id=30 WHERE occurrence_id=7")};assertFails{occurrenceWriter().update(occurrenceDetails())};assertEquals("50",occurrenceRow()[2])}
+    suspend fun occurrenceEditDiseaseTransferCallbackIsRejected() {seedEditedOccurrence();mutate("INSERT INTO disease(disease_id,is_predefined,code) VALUES(5,1,'grape_botrytis')");occurrenceCallback={it.execute("UPDATE disease_occurrence SET disease_id=5 WHERE occurrence_id=7")};assertFails{occurrenceWriter().update(occurrenceDetails())};assertEquals("50",occurrenceRow()[2])}
+    suspend fun occurrenceEditRevisionOverflowStopsBeforeDao() {seedEditedOccurrence();mutate("UPDATE disease_occurrence SET updated_at=9223372036854775807 WHERE occurrence_id=7");assertFails{occurrenceWriter().update(occurrenceDetails(expected=Long.MAX_VALUE))};assertEquals(0,occurrenceWriteCalls)}
+    suspend fun occurrenceEditNoLeaseEscapes() {seedEditedOccurrence();assertEquals(1,occurrenceWriter().update(occurrenceDetails()));assertNull(active);assertEquals(0,readerLeases)}
+
+    suspend fun occurrenceEditUnassignedRowIsRejected() {
+        seedEditedOccurrence();mutate("UPDATE disease_occurrence SET block_id=NULL WHERE occurrence_id=7")
+        activeGapSeries();val before=occurrenceSeries()
+        assertEquals(0,occurrenceWriter().update(occurrenceDetails(severity=50,notes="must not save")))
+        assertEquals(0,occurrenceWriteCalls);assertEquals("original",occurrenceRow()[4]);assertEquals(before,occurrenceSeries())
+    }
+    suspend fun occurrenceEditExplicitFixtureAssignmentAllowsMetadata() {
+        seedEditedOccurrence();mutate("UPDATE disease_occurrence SET block_id=NULL WHERE occurrence_id=7")
+        assertEquals(0,occurrenceWriter().update(occurrenceDetails(severity=50)))
+        mutate("UPDATE disease_occurrence SET block_id=3 WHERE occurrence_id=7")
+        activeGapSeries();val before=occurrenceSeries()
+        assertEquals(1,occurrenceWriter().update(occurrenceDetails(severity=50,notes="assigned fixture")))
+        assertEquals(1,occurrenceWriteCalls);assertEquals("assigned fixture",occurrenceRow()[4]);assertEquals(before,occurrenceSeries())
+    }
+
 }

@@ -24,7 +24,16 @@ import kotlinx.coroutines.flow.Flow
 import com.rncoding.testvineshield.core.domain.datamodels.BlockDiseaseObservation
 import kotlinx.coroutines.flow.map
 
-class DiseaseRepositoryImpl(
+import androidx.room.RoomDatabase
+import com.rncoding.testvineshield.core.data.disease_risk.alerts.*
+import com.rncoding.testvineshield.core.domain.security.SessionManager
+import com.rncoding.testvineshield.core.domain.time.AppClock
+import com.rncoding.testvineshield.core.domain.disease_risk.DiseaseRiskEvaluationCoordinator
+import com.rncoding.testvineshield.core.domain.error.*
+import com.rncoding.testvineshield.core.domain.error.Result
+import kotlinx.coroutines.CancellationException
+
+class DiseaseRepositoryImpl internal constructor(
     private val diseaseDao: DiseaseDao,
     private val diseaseOccurrenceDao: DiseaseOccurrenceDao,
     private val symptomDao: SymptomDao,
@@ -33,8 +42,41 @@ class DiseaseRepositoryImpl(
     private val diseaseOccurrenceMapper: DiseaseOccurrenceMapper,
     private val symptomMapper: SymptomMapper,
     private val diseaseAlertMapper: DiseaseAlertMapper,
-    private val workspaceCatalogue: com.rncoding.testvineshield.core.domain.repository.WorkspaceCatalogueRepository
+    private val workspaceCatalogue: com.rncoding.testvineshield.core.domain.repository.WorkspaceCatalogueRepository,
+    private val occurrenceEdits: OccurrenceContextWrites
 ) : DiseaseRepository {
+    constructor(
+        diseaseDao: DiseaseDao, diseaseOccurrenceDao: DiseaseOccurrenceDao, symptomDao: SymptomDao,
+        diseaseAlertDao: DiseaseAlertDao, diseaseMapper: DiseaseMapper,
+        diseaseOccurrenceMapper: DiseaseOccurrenceMapper, symptomMapper: SymptomMapper,
+        diseaseAlertMapper: DiseaseAlertMapper,
+        workspaceCatalogue: com.rncoding.testvineshield.core.domain.repository.WorkspaceCatalogueRepository,
+        database: RoomDatabase, sessions: SessionManager, clock: AppClock,
+        evaluationCoordinator: DiseaseRiskEvaluationCoordinator = DiseaseRiskEvaluationCoordinator()
+    ) : this(diseaseDao,diseaseOccurrenceDao,symptomDao,diseaseAlertDao,diseaseMapper,
+        diseaseOccurrenceMapper,symptomMapper,diseaseAlertMapper,workspaceCatalogue,
+        RiskOccurrenceContextWriter(RoomRiskSnapshotTransactions(database),sessions,clock,evaluationCoordinator) { _, edit ->
+            val scope=edit.scope
+            when(edit) {
+                is OccurrenceContextEdit.Status -> diseaseOccurrenceDao.updateOwnedBlockOccurrenceStatus(
+                    scope.ownerId,scope.vineyardId,scope.blockId,scope.occurrenceId,scope.expectedUpdatedAt,
+                    edit.status,edit.curedAt,scope.updatedAt)
+                is OccurrenceContextEdit.Details -> diseaseOccurrenceDao.updateOwnedBlockOccurrenceDetails(
+                    scope.ownerId,scope.vineyardId,scope.blockId,scope.occurrenceId,scope.expectedUpdatedAt,
+                    edit.observedOn,edit.severity,edit.notes,scope.updatedAt)
+            }
+        })
+
+    private suspend fun editOccurrence(edit: OccurrenceContextEdit): Result<Boolean,AppError> = try {
+        Result.Success(occurrenceEdits.update(edit)==1)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: OccurrenceContextAuthorityUnavailable) {
+        Result.Error(AuthError.NoActiveSession)
+    } catch (error: Exception) {
+        Result.Error(DatabaseError.Unknown(DatabaseError.Operation.UPDATE,error))
+    }
+
     override fun observeOwnedBlockOccurrences(
         ownerId: Long, vineyardId: Long, blockId: Long
     ): Flow<List<BlockDiseaseObservation>> =
@@ -71,9 +113,8 @@ class DiseaseRepositoryImpl(
         status: DiseaseOccurrenceStatus,
         curedAt: LocalDate?,
         updatedAt: Long
-    ): Boolean = diseaseOccurrenceDao.updateOwnedBlockOccurrenceStatus(
-        ownerId, vineyardId, blockId, occurrenceId, expectedUpdatedAt, status, curedAt, updatedAt
-    ) == 1
+    ): Result<Boolean,AppError> = editOccurrence(OccurrenceContextEdit.Status(
+        OccurrenceEditScope(ownerId,vineyardId,blockId,occurrenceId,expectedUpdatedAt,updatedAt),status,curedAt))
 
     override suspend fun updateOwnedBlockOccurrenceDetails(
         ownerId: Long,
@@ -85,9 +126,8 @@ class DiseaseRepositoryImpl(
         severity: Int,
         notes: String?,
         updatedAt: Long
-    ): Boolean = diseaseOccurrenceDao.updateOwnedBlockOccurrenceDetails(
-        ownerId, vineyardId, blockId, occurrenceId, expectedUpdatedAt, observedOn, severity, notes, updatedAt
-    ) == 1
+    ): Result<Boolean,AppError> = editOccurrence(OccurrenceContextEdit.Details(
+        OccurrenceEditScope(ownerId,vineyardId,blockId,occurrenceId,expectedUpdatedAt,updatedAt),observedOn,severity,notes))
 
     override suspend fun recordOwnedReferenceSymptom(
         ownerId: Long, vineyardId: Long, blockId: Long, occurrenceId: Long,

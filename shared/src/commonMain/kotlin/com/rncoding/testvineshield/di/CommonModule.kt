@@ -453,7 +453,11 @@ val commonModule =
                 diseaseOccurrenceMapper = get(),
                 symptomMapper = get(),
                 diseaseAlertMapper = get(),
-                workspaceCatalogue = get()
+                workspaceCatalogue = get(),
+                database = get<VineshieldDatabase>(),
+                sessions = get(),
+                clock = get(),
+                evaluationCoordinator = get()
             )
         }
 

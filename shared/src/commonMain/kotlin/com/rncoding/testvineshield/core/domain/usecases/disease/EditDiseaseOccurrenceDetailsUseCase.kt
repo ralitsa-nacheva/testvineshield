@@ -44,10 +44,13 @@ class EditDiseaseOccurrenceDetailsUseCase(
                 ?.let { return Result.Error(it) }
             currentCoroutineContext().ensureActive()
             if (users.currentUserOrNull()?.userId != ownerId) return Result.Error(AuthError.NoActiveSession)
-            val changed = diseases.updateOwnedBlockOccurrenceDetails(
+            val changed = when (val edit = diseases.updateOwnedBlockOccurrenceDetails(
                 ownerId, vineyardId, blockId, observation.id, observation.updatedAt,
                 observedOn, severity, normalizedNotes, now
-            )
+            )) {
+                is Result.Error -> return edit
+                is Result.Success -> edit.data
+            }
             if (users.currentUserOrNull()?.userId != ownerId) Result.Error(AuthError.NoActiveSession)
             else if (changed) Result.Success(Unit)
             else Result.Error(DiseaseError.InvalidInput("This observation changed or is no longer available. Close and reopen it before retrying.", reason = DiseaseValidationReason.ObservationChanged))

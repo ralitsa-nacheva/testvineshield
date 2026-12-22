@@ -95,7 +95,10 @@ class DiseaseDaoIntegrationTest {
         workspaceCatalogue = WorkspaceCatalogueRepositoryImpl(database, object : AuthenticatedUserSource {
             override fun currentUserOrNull() = catalogueUser
             override fun observeUser() = flowOf(catalogueUser)
-        }, DiseaseMapper(), SymptomMapper())
+        }, DiseaseMapper(), SymptomMapper()),
+        database = database,
+        sessions = com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(catalogueUser.userId),
+        clock = com.rncoding.testvineshield.core.data.time.SystemAppClock()
 
     )
 

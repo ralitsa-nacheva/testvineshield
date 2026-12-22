@@ -585,4 +585,79 @@ class RoomRiskInputSnapshotIntegrationTest {
     @Test fun keyedQueuedMonitoringSaveCannotAdoptReloginOnGeneratedRoom():Unit=runBlocking {keyedQueuedMonitoring("save")}
     @Test fun keyedQueuedMonitoringDeleteCannotAdoptReloginOnGeneratedRoom():Unit=runBlocking {keyedQueuedMonitoring("delete")}
     @Test fun keyedQueuedMonitoringDraftCannotAdoptReloginOnGeneratedRoom():Unit=runBlocking {keyedQueuedMonitoring("draft")}
+    private suspend fun checkBoundOccurrenceEdit(driver:androidx.sqlite.SQLiteDriver,statusEdit:Boolean) {
+        withContext(Dispatchers.IO) {
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val root=File(context.cacheDir,"room-occurrence-edit-${UUID.randomUUID()}");check(root.mkdirs())
+            val database=buildVineshieldDatabase(Room.databaseBuilder<VineshieldDatabase>(context,File(root,"edit.db").absolutePath),driver)
+            try {
+                val owner=database.userDao().insertUser(UserEntity(email="occurrence-edit@example.invalid",passwordHash="SYNTHETIC_HASH",passwordSalt="SYNTHETIC_SALT"))
+                seedProtectedRestoreGraph(database,owner)
+                val sessions=com.rncoding.testvineshield.core.data.disease_risk.riskTestSessionManager(owner)
+                val gate=DiseaseRiskEvaluationCoordinator()
+                val catalogue=com.rncoding.testvineshield.core.data.repository.WorkspaceCatalogueRepositoryImpl(database,
+                    object:com.rncoding.testvineshield.core.domain.auth.AuthenticatedUserSource {
+                        private val user=com.rncoding.testvineshield.core.domain.datamodels.UserDomainModel(owner,"occurrence-edit@example.invalid")
+                        override fun currentUserOrNull()=user
+                        override fun observeUser()=kotlinx.coroutines.flow.flowOf(user)
+                    },com.rncoding.testvineshield.core.data.local.mappers.DiseaseMapper(),com.rncoding.testvineshield.core.data.local.mappers.SymptomMapper())
+                val repository=com.rncoding.testvineshield.core.data.repository.DiseaseRepositoryImpl(
+                    database.diseaseDao(),database.diseaseOccurrenceDao(),database.symptomDao(),database.diseaseAlertDao(),
+                    com.rncoding.testvineshield.core.data.local.mappers.DiseaseMapper(),com.rncoding.testvineshield.core.data.local.mappers.DiseaseOccurrenceMapper(),
+                    com.rncoding.testvineshield.core.data.local.mappers.SymptomMapper(),com.rncoding.testvineshield.core.data.local.mappers.DiseaseAlertMapper(),
+                    catalogue,database,sessions,com.rncoding.testvineshield.core.data.time.SystemAppClock(),gate)
+                val dao=database.diseaseOccurrenceDao()
+                // The shared backup fixture deliberately leaves nullable block_id unassigned.
+                // This scenario exercises a block-scoped edit, so establish that parent explicitly.
+                val seeded=assertNotNull(dao.getDiseaseOccurrenceById(100))
+                assertNull(seeded.blockId,"Shared backup fixture should begin with an unassigned occurrence")
+                dao.upsertOccurrence(seeded.copy(blockId=100L))
+                val original=assertNotNull(dao.getDiseaseOccurrenceById(100))
+                assertEquals(100L,original.vineyardId,"Occurrence fixture vineyard mismatch")
+                assertEquals(100L,original.blockId,"Occurrence fixture must belong to the edited block")
+                val tx=RoomRiskSnapshotTransactions(database);val type=DiseaseRiskModelType.POWDERY_MILDEW_UC_DAVIS
+                tx.write {it.execute("UPDATE risk_alert_receipt SET evaluation_id=100")}
+                val before=tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()}
+                val metadata=repository.updateOwnedBlockOccurrenceDetails(owner,100,100,100,original.updatedAt,original.observedAt,original.severity,"notes only",original.updatedAt+10)
+                assertTrue(assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<Boolean>>(metadata,"Metadata edit failed: $metadata").data,
+                    "Assigned block occurrence metadata update affected no row")
+                assertEquals(before,tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()})
+                val ready=assertNotNull(dao.getDiseaseOccurrenceById(100));assertEquals("notes only",ready.notes)
+                suspend fun edit():com.rncoding.testvineshield.core.domain.error.Result<Boolean,com.rncoding.testvineshield.core.domain.error.AppError> = if(statusEdit)
+                    repository.updateOwnedBlockOccurrenceStatus(owner,100,100,100,ready.updatedAt,com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.RESOLVED,LocalDate(2026,12,21),ready.updatedAt+20)
+                    else repository.updateOwnedBlockOccurrenceDetails(owner,100,100,100,ready.updatedAt,ready.observedAt,60,"evidence edited",ready.updatedAt+20)
+                coroutineScope {
+                    val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
+                    val holder=async {gate.withExclusiveEvaluation {entered.complete(Unit);release.await()}};entered.await()
+                    val queued=async(start=CoroutineStart.UNDISPATCHED){edit()}
+                    try {withTimeout(10_000){sessions.clearSession();sessions.createSession(owner)}} finally {release.complete(Unit)}
+                    holder.await()
+                    assertEquals(com.rncoding.testvineshield.core.domain.error.AuthError.NoActiveSession,assertIs<com.rncoding.testvineshield.core.domain.error.Result.Error<*>>(queued.await()).error)
+                }
+                assertEquals(ready,dao.getDiseaseOccurrenceById(100))
+                val changed=edit()
+                assertTrue(assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<Boolean>>(changed,"Evidence edit failed: $changed").data,
+                    "Current block occurrence evidence update affected no row")
+                val after=tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()}
+                assertEquals(before.revision+1,after.revision)
+                // Replaying the same expected revision must not alter either source or journal.
+                assertFalse(assertIs<com.rncoding.testvineshield.core.domain.error.Result.Success<Boolean>>(edit()).data)
+                assertEquals(after,tx.read {RiskInputGapStore.observe(it,owner,100,100,100,type).single()})
+                val saved=assertNotNull(dao.getDiseaseOccurrenceById(100))
+                if(statusEdit)assertEquals(com.rncoding.testvineshield.core.domain.datamodels.enums.DiseaseOccurrenceStatus.RESOLVED,saved.status) else assertEquals(60,saved.severity)
+                database.useReaderConnection {c ->
+                    c.usePrepared("SELECT count(*) FROM disease_risk_model_state WHERE vineyard_id=100 AND block_id=100 AND disease_id=100") {check(it.step());assertEquals(0L,it.getLong(0))}
+                    c.usePrepared("SELECT evaluation_id FROM risk_alert_receipt") {check(it.step());assertEquals(100L,it.getLong(0));assertFalse(it.step())}
+                    c.usePrepared("SELECT count(*) FROM disease_risk_evaluation") {check(it.step());assertEquals(1L,it.getLong(0))}
+                }
+            } finally {database.close();check(root.deleteRecursively())}
+        }
+    }
+    @Test fun occurrenceDetailsInvalidateOnGeneratedRoomWriter():Unit=runBlocking {checkBoundOccurrenceEdit(androidx.sqlite.driver.bundled.BundledSQLiteDriver(),false)}
+    @Test fun occurrenceStatusInvalidatesOnGeneratedRoomWriter():Unit=runBlocking {checkBoundOccurrenceEdit(androidx.sqlite.driver.bundled.BundledSQLiteDriver(),true)}
+    private suspend fun keyedOccurrenceEdit(status:Boolean) {
+        io.github.pasichdev.sealite.SealiteKey.raw(ByteArray(32){7}).use {key ->io.github.pasichdev.sealite.SealiteDriver(key).use {checkBoundOccurrenceEdit(it,status)}}
+    }
+    @Test fun keyedOccurrenceDetailsInvalidateOnGeneratedRoomWriter():Unit=runBlocking {keyedOccurrenceEdit(false)}
+    @Test fun keyedOccurrenceStatusInvalidatesOnGeneratedRoomWriter():Unit=runBlocking {keyedOccurrenceEdit(true)}
 }

@@ -14,10 +14,10 @@ internal data class RiskContextMutationPlan(val scopes:List<RiskSourceMutationSc
  * mutation protocols must retain the same guard/writer requirement.
  */
 internal object RiskContextMutationPlanner {
- suspend fun select(sql:RiskAlertJournalSql,owner:Long,vineyard:Long,block:Long?=null):RiskContextMutationPlan {
-  require(owner>0 && vineyard>0 && (block==null || block>0))
+ suspend fun select(sql:RiskAlertJournalSql,owner:Long,vineyard:Long,block:Long?=null,disease:Long?=null):RiskContextMutationPlan {
+  require(owner>0 && vineyard>0 && (block==null || block>0) && (disease==null || disease>0))
   val context=currentCoroutineContext();context.ensureActive()
-  val args=arrayOf<Any?>(vineyard,owner,block)
+  val args=arrayOf<Any?>(vineyard,owner,block,disease)
   sql.statement("SELECT user_id FROM vineyard WHERE vineyard_id=?1") {s ->
    s.bindLong(1,vineyard);check(s.step() && s.getColumnType(0)==1 && s.getLong(0)==owner && !s.step()) {"Context vineyard is unavailable."}
   }
@@ -25,17 +25,17 @@ internal object RiskContextMutationPlanner {
    s.bindLong(1,block);check(s.step() && s.getColumnType(0)==1 && s.getLong(0)==vineyard && !s.step()) {"Context block is unavailable."}
   }
   // Refuse inconsistent owner metadata rather than silently skipping potentially affected history.
-  for(table in listOf("risk_alert_stream","risk_alert_attempt","risk_alert_consent"))sql.statement("SELECT 1 FROM $table WHERE vineyard_id=?1 AND (?3 IS NULL OR block_id=?3) AND (typeof(owner_id)!='integer' OR owner_id!=?2) LIMIT 1") {s ->
+  for(table in listOf("risk_alert_stream","risk_alert_attempt","risk_alert_consent"))sql.statement("SELECT 1 FROM $table WHERE vineyard_id=?1 AND (?3 IS NULL OR block_id=?3) AND (?4 IS NULL OR disease_id=?4) AND (typeof(owner_id)!='integer' OR owner_id!=?2) LIMIT 1") {s ->
    s.bindJournal(args);check(!s.step()) {"Context history owner is inconsistent."}
   }
-  val pending=sql.statement("SELECT count(*) FROM risk_alert_attempt WHERE vineyard_id=?1 AND owner_id=?2 AND (?3 IS NULL OR block_id=?3) AND revision=1 AND outcome='CAPTURED'") {s ->
+  val pending=sql.statement("SELECT count(*) FROM risk_alert_attempt WHERE vineyard_id=?1 AND owner_id=?2 AND (?3 IS NULL OR block_id=?3) AND (?4 IS NULL OR disease_id=?4) AND revision=1 AND outcome='CAPTURED'") {s ->
    s.bindJournal(args);check(s.step());s.getLong(0).also {check(it in 0..1024) {"Too many pending context attempts."}}
   }
   val scopes=sql.statement("""SELECT block_id,disease_id,typeof(model_type),length(CAST(model_type AS BLOB)),CAST(model_type AS BLOB) FROM (
-   SELECT block_id,disease_id,model_type FROM disease_risk_monitoring_configuration WHERE vineyard_id=?1 AND (?3 IS NULL OR block_id=?3)
-   UNION SELECT block_id,disease_id,model_type FROM disease_risk_model_state WHERE vineyard_id=?1 AND (?3 IS NULL OR block_id=?3)
-   UNION SELECT block_id,disease_id,model_type FROM risk_alert_consent WHERE vineyard_id=?1 AND owner_id=?2 AND (?3 IS NULL OR block_id=?3)
-   UNION SELECT block_id,disease_id,model_type FROM risk_alert_attempt WHERE vineyard_id=?1 AND owner_id=?2 AND (?3 IS NULL OR block_id=?3) AND revision=1 AND outcome='CAPTURED'
+   SELECT block_id,disease_id,model_type FROM disease_risk_monitoring_configuration WHERE vineyard_id=?1 AND (?3 IS NULL OR block_id=?3) AND (?4 IS NULL OR disease_id=?4)
+   UNION SELECT block_id,disease_id,model_type FROM disease_risk_model_state WHERE vineyard_id=?1 AND (?3 IS NULL OR block_id=?3) AND (?4 IS NULL OR disease_id=?4)
+   UNION SELECT block_id,disease_id,model_type FROM risk_alert_consent WHERE vineyard_id=?1 AND owner_id=?2 AND (?3 IS NULL OR block_id=?3) AND (?4 IS NULL OR disease_id=?4)
+   UNION SELECT block_id,disease_id,model_type FROM risk_alert_attempt WHERE vineyard_id=?1 AND owner_id=?2 AND (?3 IS NULL OR block_id=?3) AND (?4 IS NULL OR disease_id=?4) AND revision=1 AND outcome='CAPTURED'
    ) ORDER BY block_id,disease_id,model_type COLLATE BINARY LIMIT 129""") {s ->
    s.bindJournal(args);buildSet {
     while(s.step()) {
@@ -48,7 +48,7 @@ internal object RiskContextMutationPlanner {
   }.toMutableSet()
   var streams=0;var bytes=0L
   sql.statement("""SELECT block_id,disease_id,typeof(stream_key),typeof(payload),length(CAST(stream_key AS BLOB)),length(CAST(payload AS BLOB)),CAST(stream_key AS BLOB),CAST(payload AS BLOB)
-    FROM risk_alert_stream WHERE vineyard_id=?1 AND owner_id=?2 AND (?3 IS NULL OR block_id=?3) ORDER BY stream_key COLLATE BINARY LIMIT 257""") {s ->
+    FROM risk_alert_stream WHERE vineyard_id=?1 AND owner_id=?2 AND (?3 IS NULL OR block_id=?3) AND (?4 IS NULL OR disease_id=?4) ORDER BY stream_key COLLATE BINARY LIMIT 257""") {s ->
    s.bindJournal(args)
    while(s.step()) {
     context.ensureActive();check(++streams<=256) {"Too many context streams."}
